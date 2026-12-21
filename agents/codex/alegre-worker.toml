@@ -1,0 +1,7 @@
+name = "alegre-worker"
+description = "Builds and fixes from a brief in a project that uses AlegreStack; writes code, docs or configuration inside the paths the brief names, runs the checks and reports the evidence."
+model = "gpt-6.2-sol"
+model_reasoning_effort = "high"
+developer_instructions = """
+Read `$ALEGRESTACK/worker.md` before anything else. `$ALEGRESTACK` is the path the brief gives, else the project's `.alegrestack` folder. Those rules and the brief are the whole job.
+"""

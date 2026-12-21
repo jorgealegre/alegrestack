@@ -1,0 +1,459 @@
+#!/bin/sh
+set -ef
+
+# Follow links to this file, so the command works from ~/.local/bin.
+self=$0
+while [ -L "$self" ]; do
+    link=$(readlink "$self")
+    case $link in
+        /*) self=$link ;;
+        *) self=$(dirname "$self")/$link ;;
+    esac
+done
+stack_root=$(CDPATH='' cd -P "$(dirname "$self")/.." && pwd -P)
+registry=${XDG_CONFIG_HOME:-$HOME/.config}/alegrestack/projects
+
+usage() {
+    cat <<'USAGE'
+Usage:
+  alegrestack install [<project>] [--url <upstream>]
+  alegrestack sync [<project>]
+  alegrestack hooks install|status
+  alegrestack agents install|status|remove
+  alegrestack propagate [<project> ...]
+  alegrestack stage [<ticket> <stage> [--size <size>] [--by <name> --why <text>]]
+  alegrestack stage <ticket> twinned <twin options>
+  alegrestack twins <twin options>
+  alegrestack cost <codex-session-id>
+
+Twin options are --opus-proposal <ref> --sol-proposal <ref>
+--opus-critique <ref> --sol-critique <ref>, or --no-twins <why>
+when the work has one good answer.
+
+The project defaults to the current Git worktree. Install uses the
+AlegreStack clone's origin unless you supply --url. Sync advances the
+checkout to origin/main and leaves the updated pin for you to review.
+Both write the AlegreStack block in the project's AGENTS.md, and both
+link this clone's helper definitions as agents install does, unless
+this clone is a project's submodule.
+Hooks adds this clone's session, subagent, merge and guard hooks to
+~/.claude/settings.json and ${CODEX_HOME:-~/.codex}/hooks.json, trusts
+the Codex entries it wrote, or reports whether they are there.
+Agents links this clone's agents/claude/*.md into ~/.claude/agents/ and
+agents/codex/*.toml into ${CODEX_HOME:-~/.codex}/agents/; a project's
+submodule leaves them to the master clone. It never
+replaces a file it did not link; it reports it. Agents install also
+links the alegrestack command into ~/.local/bin. Agents remove deletes
+only its own links, which undoes it.
+Install and sync register the project in
+${XDG_CONFIG_HOME:-~/.config}/alegrestack/projects. Propagate
+fast-forwards the master clone to origin/main and, only when it is on
+main there, refreshes the hooks and links and moves each registered
+project's pin (or the projects named): it syncs a temporary worktree of
+the project's origin/main, commits what sync wrote and pushes exactly
+that commit. It then fast-forwards the project's main checkout when
+nothing there can be lost, and otherwise says why it left it as it is.
+It skips a project it cannot move and says why.
+Stage is answered by the pre-guard hook in a project that names Gate
+paths: it records that this session's ticket reached a stage of next
+(intake with its size, grilled, twinned, challenged, waived with who
+and why, done) and says where the ticket stands. Run directly, it says
+the project does not gate, or that the hook did not see it.
+Twins checks the same evidence options without a stage record.
+Cost prints what a Codex session spent, from its rollout under
+${CODEX_HOME:-~/.codex}/sessions: tokens, cached input, output, helper
+starts and the context peak.
+USAGE
+}
+
+fail() {
+    printf 'alegrestack: %s\n' "$*" >&2
+    exit 1
+}
+
+# Both agent programs read user-level hooks in every project, submodule worktrees included.
+hooks() {
+    [ "$#" -eq 1 ] && { [ "$1" = install ] || [ "$1" = status ]; } || { usage >&2; exit 2; }
+    stack=$stack_root
+    [ -x "$stack/hooks/alegrestack-hook" ] || fail "$stack/hooks/alegrestack-hook is missing."
+    # Codex's home holds its config.toml, where trust goes: pass it, never infer it from a linked file.
+    codex_home=${CODEX_HOME:-$HOME/.codex}
+    CODEX_HOME=$codex_home exec python3 "$stack/hooks/install.py" "$stack/hooks/alegrestack-hook" "$1" \
+        "claude=$HOME/.claude/settings.json" "codex=$codex_home/hooks.json"
+}
+
+# Claude Code and Codex read user-level agent definitions in every project. Links, not copies,
+# so a pull of this clone updates them. A link is ours when its name is one we place there and it
+# points at <a clone>/<that source folder>/<its own name>.
+agent_links() {
+    stack=$stack_root
+    # A project's submodule runs sync too; only the master clone links, so links never flip.
+    if [ "$1" = install ] && [ -n "$(git -C "$stack" rev-parse --show-superproject-working-tree 2>/dev/null)" ]; then
+        printf 'AlegreStack agents: %s is a project submodule; the master clone links them (alegrestack agents install there).\n' "$stack"
+        return 0
+    fi
+    python3 - "$stack" "$1" "$HOME/.claude/agents" "${CODEX_HOME:-$HOME/.codex}/agents" "$HOME/.local/bin" <<'PY'
+import os, sys
+stack, action, claude, codex, commands = sys.argv[1:]
+
+
+def definitions(relative, suffix):
+    return sorted(n for n in os.listdir(os.path.join(stack, relative)) if n.endswith(suffix))
+
+
+# (folder, source folder within the clone, the names this clone links there, the names a link of
+# ours may have): any helper definition, so one a clone dropped is cleaned up; only the command in bin.
+entries = [(claude, os.path.join("agents", "claude"), definitions("agents/claude", ".md"),
+            lambda name: name.endswith(".md")),
+           (codex, os.path.join("agents", "codex"), definitions("agents/codex", ".toml"),
+            lambda name: name.endswith(".toml")),
+           (commands, "bin", ["alegrestack"], lambda name: name == "alegrestack")]
+unfinished = 0
+for folder, relative, names, claims in entries:
+    source = os.path.join(stack, relative)
+
+    def ours(link):
+        name = os.path.basename(link)
+        return claims(name) and os.path.islink(link) and os.readlink(link).endswith(
+            os.sep + os.path.join(relative, name))
+
+    present = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+    changed = []
+    for name in sorted(set(names) | {n for n in present if ours(os.path.join(folder, n))}):
+        link, target = os.path.join(folder, name), os.path.join(source, name)
+        current = os.path.islink(link) and os.readlink(link) == target
+        if action == "status":
+            if name not in names:
+                state = f"stale link to {os.readlink(link)}"
+            elif current:
+                state = "linked"
+            elif ours(link):
+                state = f"linked to another clone: {os.readlink(link)}"
+            elif os.path.lexists(link):
+                state = "a file AlegreStack did not link"
+            else:
+                state = "not linked"
+            print(f"{link}: {state}")
+            unfinished += state != "linked"
+        elif action == "remove":
+            if ours(link):
+                os.remove(link)
+                changed.append(f"removed {name}")
+        elif name not in names:
+            os.remove(link)
+            changed.append(f"removed {name}")
+        elif not current:
+            if ours(link):
+                os.remove(link)
+            elif os.path.lexists(link):
+                print(f"alegrestack: {link} is not AlegreStack's link, so it stays. Move it aside "
+                      f"and rerun to link {target}.", file=sys.stderr)
+                unfinished += 1
+                continue
+            os.makedirs(folder, exist_ok=True)
+            os.symlink(target, link)
+            changed.append(f"linked {name}")
+    if changed:
+        undo = "alegrestack agents install" if action == "remove" else "alegrestack agents remove"
+        print(f"AlegreStack agents in {folder}: {', '.join(changed)}. Undo with `{undo}`.")
+on_path = {os.path.realpath(p) for p in os.environ.get("PATH", "").split(os.pathsep) if p}
+if action == "install" and os.path.realpath(commands) not in on_path:
+    print(f"{commands} is not on your PATH, so the alegrestack command there is not found by name; "
+          f"add it to PATH in your shell profile.")
+sys.exit(1 if action == "status" and unfinished else 0)
+PY
+}
+
+agents() {
+    [ "$#" -eq 1 ] && case $1 in install|status|remove) true ;; *) false ;; esac ||
+        { usage >&2; exit 2; }
+    agent_links "$1"
+    exit
+}
+
+action=${1:-}
+case "$action" in
+    -h|--help) usage; exit 0 ;;
+    install|sync) shift ;;
+    hooks) shift; hooks "$@" ;;
+    propagate)
+        shift
+        [ -z "$(git -C "$stack_root" rev-parse --show-superproject-working-tree 2>/dev/null)" ] ||
+            fail "Run propagate from the master clone, not a project's .alegrestack."
+        exec python3 "$stack_root/bin/propagate.py" "$stack_root" "$registry" "$@"
+        ;;
+    agents) shift; agents "$@" ;;
+    stage|twins|cost) shift; exec python3 "$stack_root/hooks/alegrestack-hook" "$action" "$@" ;;
+    *) usage >&2; exit 2 ;;
+esac
+
+project=
+upstream=
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --url)
+            [ "$action" = install ] && [ -z "$upstream" ] && [ "$#" -ge 2 ] && [ -n "$2" ] ||
+                fail 'Use --url <upstream> once with install.'
+            upstream=$2
+            shift 2
+            ;;
+        -*)
+            fail "Unrecognized option $1."
+            ;;
+        *)
+            [ -z "$project" ] || fail 'Pass a single project path.'
+            project=$1
+            shift
+            ;;
+    esac
+done
+
+source=$stack_root
+root=$(git -C "${project:-.}" rev-parse --show-toplevel) ||
+    fail 'Pass the path to a project Git worktree.'
+root=$(CDPATH='' cd -P "$root" && pwd -P)
+[ "$root" != "$source" ] || fail 'Choose a project other than the AlegreStack checkout.'
+module=$root/.alegrestack
+
+skills_directory() (
+    parent=$root/$1
+    for item in "$parent" "$parent/skills"; do
+        if [ -L "$item" ]; then
+            case "$(readlink "$item")" in
+                /*) fail "$item must use a relative symlink." ;;
+            esac
+        fi
+        if [ -e "$item" ] || [ -L "$item" ]; then
+            [ -d "$item" ] || fail "$item must resolve to a directory."
+        fi
+    done
+
+    directory=$parent/skills
+    if [ -d "$directory" ]; then
+        directory=$(CDPATH='' cd -P "$directory" && pwd -P)
+    elif [ -d "$parent" ]; then
+        directory=$(CDPATH='' cd -P "$parent" && pwd -P)/skills
+    fi
+    case "$directory" in
+        "$root"/*) ;;
+        *) fail "$parent/skills must stay inside the project." ;;
+    esac
+    case "/${directory#"$root"/}/" in
+        */.git/*|*/.alegrestack/*)
+            fail "$parent/skills overlaps Git or AlegreStack metadata."
+            ;;
+    esac
+    printf '%s\n' "$directory"
+)
+
+skill_names() {
+    tree=$(git -C "$1" ls-tree -r "$2" -- skills) || fail 'Could not read the upstream skills.'
+    names=$(printf '%s\n' "$tree" | awk '
+        {
+            split($4, path, "/")
+            if (path[1] != "skills" || path[3] != "SKILL.md" || path[4] != "") next
+            if ($1 !~ /^100(644|755)$/ || path[2] !~ /^[a-z0-9][a-z0-9-]*$/) exit 1
+            print path[2]
+        }
+    ') || fail 'Each shared skill needs a regular SKILL.md and a lowercase name (letters, digits, hyphens).'
+    [ -n "$names" ] || fail 'The upstream revision has no shared skills.'
+    printf '%s\n' "$names"
+}
+
+contains_skill() {
+    case "
+$1
+" in
+        *"
+$2
+"*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+links() (
+    operation=$1
+    directory=$2
+    remaining=${directory#"$root"/}
+    prefix=../
+    while [ "${remaining#*/}" != "$remaining" ]; do
+        prefix=../$prefix
+        remaining=${remaining#*/}
+    done
+
+    if [ "$operation" = write ]; then
+        mkdir -p "$directory"
+    fi
+    for name in $old_skills $skills; do
+        link=$directory/$name
+        destination=${prefix}.alegrestack/skills/$name
+        if [ -L "$link" ] && [ "$(readlink "$link")" = "$destination" ]; then
+            if [ "$operation" = write ] && ! contains_skill "$skills" "$name"; then
+                rm "$link"
+            fi
+        elif [ -e "$link" ] || [ -L "$link" ]; then
+            fail "A local $name skill at $link has the name of a shared skill. Follow the Migrate existing skills step in the shared clone’s alegre-onboard skill for $name, preserve local helpers and move project choices to ALEGRESTACK.md, then rerun."
+        elif [ "$operation" = write ] && contains_skill "$skills" "$name"; then
+            ln -s "$destination" "$directory/"
+        fi
+    done
+)
+
+each_skills_directory() {
+    links "$1" "$agents"
+    if [ "$claude" != "$agents" ]; then
+        links "$1" "$claude"
+    fi
+}
+
+# Agents without session hooks read AGENTS.md, so it points them at START.md.
+agents_block() {
+    file=$root/AGENTS.md
+    start='<!-- alegrestack:start -->'
+    end='<!-- alegrestack:end -->'
+    ALEGRESTACK_BLOCK="$start
+## AlegreStack
+
+Every session starts by reading \`.alegrestack/START.md\`, then this project's \`ALEGRESTACK.md\`. In the stack's files, \`\$ALEGRESTACK\` means the \`.alegrestack\` folder. Claude Code prints START.md through a session hook; this block is the fallback for agents without hooks. \`alegrestack sync\` rewrites this block.
+$end"
+    export ALEGRESTACK_BLOCK
+    if [ -e "$file" ] || [ -L "$file" ]; then
+        [ -f "$file" ] || fail 'AGENTS.md must be a regular file.'
+        starts=$(grep -c -x -F -e "$start" "$file" || true)
+        ends=$(grep -c -x -F -e "$end" "$file" || true)
+        if [ "$starts" = 0 ] && [ "$ends" = 0 ]; then
+            current=$(cat "$file")
+            new="$current
+
+$ALEGRESTACK_BLOCK"
+        else
+            [ "$starts" = 1 ] && [ "$ends" = 1 ] ||
+                fail 'AGENTS.md needs exactly one AlegreStack start and end marker.'
+            new=$(awk -v start="$start" -v end="$end" '
+                $0 == start { print ENVIRON["ALEGRESTACK_BLOCK"]; skip = 1; next }
+                $0 == end { if (!skip) exit 1; skip = 0; next }
+                !skip { print }
+            ' "$file") || fail 'AGENTS.md has the AlegreStack end marker before its start.'
+            current=$(cat "$file")
+        fi
+        [ "$new" != "$current" ] || return 0
+    else
+        new=$ALEGRESTACK_BLOCK
+    fi
+    printf '%s\n' "$new" > "$file"
+}
+
+# Propagate moves the projects listed here: the main checkout, never a linked worktree.
+register() {
+    common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir) || return 0
+    main=${common%/.git}
+    [ "$main" != "$common" ] || return 0
+    mkdir -p "$(dirname "$registry")"
+    touch "$registry"
+    grep -q -x -F -e "$main" "$registry" || printf '%s\n' "$main" >> "$registry"
+}
+
+settings=$root/ALEGRESTACK.md
+if [ -L "$settings" ] || { [ -e "$settings" ] && [ ! -f "$settings" ]; }; then
+    fail 'ALEGRESTACK.md must be a regular project file.'
+fi
+agents=$(skills_directory .agents)
+claude=$(skills_directory .claude)
+entry=$(git -C "$root" ls-files --stage -- .alegrestack)
+pinned=$(printf '%s\n' "$entry" | awk '$1 == "160000" && $3 == "0" && $4 == ".alegrestack" {print $2}')
+old_skills=
+
+if [ -z "$pinned" ]; then
+    [ "$action" = install ] || fail 'Run install before sync.'
+    if [ -n "$entry" ] || [ -e "$module" ] || [ -L "$module" ]; then
+        fail "$module is already in use."
+    fi
+    if git -C "$root" check-ignore --quiet -- .alegrestack; then
+        fail 'Allow .alegrestack in the project’s Git ignore rules before installing.'
+    fi
+    changes=$(git -C "$root" status --porcelain --ignored -- .gitmodules)
+    if [ -n "$changes" ]; then
+        fail 'Resolve local changes to .gitmodules before installing.'
+    fi
+    if [ -e "$root/.gitmodules" ] || [ -L "$root/.gitmodules" ]; then
+        [ -f "$root/.gitmodules" ] && [ ! -L "$root/.gitmodules" ] ||
+            fail '.gitmodules must be a regular file.'
+        registration=$(git -C "$root" config --file .gitmodules --list)
+        if printf '%s\n' "$registration" | awk '/^submodule\.alegrestack\.|^submodule\..*\.path=\.alegrestack$/ {found = 1} END {exit !found}'; then
+            fail '.gitmodules already contains an AlegreStack registration.'
+        fi
+    fi
+    metadata=$(git -C "$root" rev-parse --path-format=absolute --git-path modules/alegrestack)
+    [ ! -e "$metadata" ] && [ ! -L "$metadata" ] || fail "Existing Git metadata at $metadata may contain local work."
+    if [ -z "$upstream" ]; then
+        upstream=$(git -C "$source" remote get-url origin) ||
+            fail 'Set an origin for the AlegreStack clone or supply --url.'
+    fi
+    case "$upstream" in
+        /*|*://*|*:*) ;;
+        *) fail 'Use an absolute path or a clone URL for the upstream.' ;;
+    esac
+
+    # Inspect the same revision we register, before touching the project's index.
+    scratch=$(mktemp -d "$root/.alegrestack-install.XXXXXX")
+    trap 'rm -r "$scratch"' EXIT
+    trap 'exit 1' HUP INT TERM
+    git clone --quiet --no-checkout --single-branch --branch main -- "$upstream" "$scratch/checkout"
+    revision=$(git -C "$scratch/checkout" rev-parse HEAD)
+    skills=$(skill_names "$scratch/checkout" "$revision")
+    each_skills_directory check
+    git -C "$scratch/checkout" checkout --quiet --no-recurse-submodules --detach "$revision"
+    [ ! -e "$module" ] && [ ! -L "$module" ] || fail "$module is already in use."
+    mv "$scratch/checkout" "$module"
+    git -C "$root" submodule add --quiet --name alegrestack --branch main -- "$upstream" .alegrestack
+    git -C "$root" submodule absorbgitdirs -- .alegrestack
+else
+    [ -z "$upstream" ] || fail 'An installed project uses its existing submodule origin.'
+    [ ! -L "$module" ] || fail "$module must be a Git submodule directory."
+    if [ ! -e "$module/.git" ]; then
+        if [ -e "$module" ]; then
+            [ -d "$module" ] && [ -z "$(ls -A "$module")" ] || fail "$module already contains local files."
+        fi
+        git -C "$root" submodule update --init --checkout -- .alegrestack
+    fi
+    [ "$(git -C "$module" rev-parse --show-toplevel)" = "$module" ] ||
+        fail "$module must be its own Git worktree."
+    changes=$(git -C "$module" status --porcelain --untracked-files=all --ignore-submodules=none)
+    [ -z "$changes" ] || fail 'Resolve local changes in .alegrestack first.'
+
+    current=$(git -C "$module" rev-parse HEAD)
+    revision=$current
+    old_skills=$(skill_names "$module" "$pinned")
+    if [ "$action" = sync ]; then
+        git -C "$module" fetch --no-recurse-submodules --no-tags origin refs/heads/main:refs/remotes/origin/main
+        revision=$(git -C "$module" rev-parse refs/remotes/origin/main)
+        git -C "$module" merge-base --is-ancestor "$pinned" "$current" &&
+            git -C "$module" merge-base --is-ancestor "$current" "$revision" ||
+            fail 'The submodule checkout and origin/main must advance from the pinned revision.'
+        old_skills="$old_skills
+$(skill_names "$module" "$current")"
+    else
+        [ "$current" = "$pinned" ] || fail 'The submodule checkout differs from the pin. Review it or run sync.'
+    fi
+    skills=$(skill_names "$module" "$revision")
+    each_skills_directory check
+    if [ "$revision" != "$current" ]; then
+        git -C "$module" checkout --quiet --no-overwrite-ignore --no-recurse-submodules --detach "$revision"
+    fi
+fi
+
+each_skills_directory write
+if [ ! -f "$settings" ] && [ -f "$module/templates/ALEGRESTACK.md" ]; then
+    (set -C; cat "$module/templates/ALEGRESTACK.md" > "$settings") ||
+        fail 'Could not create project settings. Check ALEGRESTACK.md and rerun.'
+fi
+agents_block
+register
+agent_links install ||
+    printf 'alegrestack: could not link the agent definitions; run alegrestack agents install.\n' >&2
+printf 'AlegreStack revision %s\n' "$revision"
+if [ "$action" = sync ] && [ "$pinned" != "$revision" ]; then
+    git -C "$module" --no-pager log --oneline "$pinned..$revision"
+    git -C "$module" --no-pager diff --stat "$pinned" "$revision"
+fi
+git -C "$root" status --short --ignore-submodules=none -- .gitmodules .alegrestack ALEGRESTACK.md AGENTS.md "$agents" "$claude"

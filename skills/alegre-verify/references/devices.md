@@ -1,0 +1,12 @@
+# Simulators and devices
+
+Use [iOS Simulator and Xcode](ios.md) or the [Android emulator driver](android.md) for native verification. The project supplies its targets and app-specific settings in `ALEGRESTACK.md`.
+
+- Choose the target based on what the behavior depends on. Browser viewport emulation can establish responsive geometry. A simulator or emulator with a compatible app build can check platform rendering and supported interactions. A claim about physical input, hardware permissions, push delivery, device performance, or a hardware-backed sign-in calls for a representative physical device when that part is material.
+- Use the project's documented build, fixtures, OS/runtime, and runner. Select the exact simulator or authorized test device so a command cannot hit a different running target. Check the installed build and app ID before driving the flow. Use the supported test host address for that target and confirm it loaded the expected environment.
+- Reach the state under test the cheapest way first: the project's debug signals or deep links, then simulator or emulator commands, then real taps. If a check would otherwise tap through many screens, add a debug signal for it. A signal proves the state, not the feel: a gesture still needs real touches and a recording ([visuals](visuals.md)).
+- For real iPhone operation, follow [alegre-phone](../../alegre-phone/SKILL.md) for the app-scoped adapter and teardown. For Android hardware, use the project's approved Android tool and intended device. Leave personal account or credential prompts to the device holder.
+- Start at the intended installed app or browser entry point. Exercise the relevant platform behavior, including backgrounding, keyboard, system prompts, rotation, or network change when the claim depends on it. Check the observable outcome, then reopen or read persistent state independently if the action should survive a relaunch.
+- Record the build, device class, OS and browser when relevant, and which conditions you observed. Keep device identifiers and private screen content out of shared evidence. If hardware is unavailable, run the applicable simulator check and describe the specific remaining hardware claim.
+
+**Example.** For a native notification change, drive the test build and the tap-to-destination flow through the platform tools. When actual delivery matters, send the project's authorized test notification to the approved hardware and observe receipt, the tap, and the destination. A simulated notification supports the routing claim.

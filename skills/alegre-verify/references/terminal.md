@@ -1,0 +1,8 @@
+# Terminal and project CLI
+
+- Use the project's supported command or API entry point with its normal arguments and fixture mechanism. Confirm the working directory, revision, and target before running commands that write. Prefer a seeded test account, temporary directory, or isolated local instance when the command can change state. Keep secrets out of command logs.
+- Capture the command, relevant standard output and error, and exit status. A log message can come from a wrapper. When piping through a formatter or truncating tool, preserve the tested command's exit status. For a user-facing command, check its outputs, errors, and exit codes against the contract.
+- Verify the effect independently. Read the generated artifact with its real consumer or a format validator. Query the service or read persisted state through the project's reader. For a background job, distinguish an accepted enqueue from a completed action. Wait for a documented state or event with a bounded timeout and capture the last observed state if it expires.
+- If input validation, retries, or idempotency changed, try the relevant invalid input or repeat the same fixture operation and check the resulting state. Leave shared state in place and stop only the resources this verification started, following local cleanup instructions.
+
+**Example.** For a report export change, run the documented export command against a stable fixture, retain its exit code, then open the output with the expected reader and verify the selected records. If the contract refuses an invalid date range, check its error status and whether an output was created.

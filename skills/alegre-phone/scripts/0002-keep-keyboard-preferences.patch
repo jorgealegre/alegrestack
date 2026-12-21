@@ -1,0 +1,14 @@
+diff --git a/WebDriverAgentRunner/UITestingUITests.m b/WebDriverAgentRunner/UITestingUITests.m
+index 0000000..0000000 100644
+--- a/WebDriverAgentRunner/UITestingUITests.m
++++ b/WebDriverAgentRunner/UITestingUITests.m
+@@ -23,7 +23,8 @@ + (void)setUp
+ {
+   [FBDebugLogDelegateDecorator decorateXCTestLogger];
+   [FBConfiguration.sharedInstance disableRemoteQueryEvaluation];
+-  [FBConfiguration.sharedInstance configureDefaultKeyboardPreferences];
++  // phone-use: keep the person's own keyboard settings. Upstream turns Auto-Correction and
++  // Predictive Text off on the device at every start and never turns them back on.
+   [FBConfiguration.sharedInstance disableApplicationUIInterruptionsHandling];
+   if (NSProcessInfo.processInfo.environment[@"ENABLE_AUTOMATIC_SCREEN_RECORDINGS"]) {
+     [FBConfiguration.sharedInstance enableScreenRecordings];

@@ -1,0 +1,16 @@
+# subtract-before-you-add
+
+Use when: you sequence an addition, a refactor, or a rewrite.
+
+Remove dead code, redundant validators, and stub references first, then build on the simpler base. Remove complexity first, then build. Default to subtraction.
+
+Make simplification a continual investment. Leave the design slightly simpler and more capable behind the same or smaller surface than you found it.
+
+- Sequence removal before construction.
+- Cut before you polish (get to the minimum before you invest in quality).
+- Design for observed usage, not speculative edge cases.
+- No speculative validators, parsers, or guards beyond what the spec demands.
+- Simplify prompts (remove redundant instructions, excessive templates).
+- When a reference has no novel content, delete it rather than leaving a stub.
+
+Adapted from PStack (Lauren Tan, MIT): skills/principle-subtract-before-you-add. See LICENSES/pstack.txt.

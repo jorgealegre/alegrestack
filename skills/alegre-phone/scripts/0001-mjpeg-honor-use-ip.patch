@@ -1,0 +1,12 @@
+diff --git a/WebDriverAgentLib/Routing/FBWebServer.m b/WebDriverAgentLib/Routing/FBWebServer.m
+index af0d82b..535e54f 100644
+--- a/WebDriverAgentLib/Routing/FBWebServer.m
++++ b/WebDriverAgentLib/Routing/FBWebServer.m
+@@ -133,6 +133,7 @@ - (void)initScreenshotsBroadcaster
+   self.mjpegServer = [[FBMjpegServer alloc] init];
+   self.screenshotsBroadcaster = [[FBTCPSocket alloc]
+                                  initWithPort:(uint16_t)FBConfiguration.sharedInstance.mjpegServerPort];
++  self.screenshotsBroadcaster.interface = FBConfiguration.sharedInstance.bindingIPAddress;
+   self.mjpegServer.socket = self.screenshotsBroadcaster;
+   self.screenshotsBroadcaster.delegate = self.mjpegServer;
+   NSError *error;

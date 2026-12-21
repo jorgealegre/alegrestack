@@ -1,0 +1,1583 @@
+#!/usr/bin/env python3
+"""Session hooks for AlegreStack. Every agent program it installs into sends the same
+payload shape: `cwd`, `tool_name`, `tool_input` (`command` for the shell).
+
+session-start   prints $ALEGRESTACK, the project's settings path and START.md, and a
+                line when the project's pin is behind the master clone
+subagent-start  adds $ALEGRESTACK and worker.md to a subagent's context
+user-prompt     on a session's first prompt in an enrolled project, one line that sends a
+                change into next (helpers, whose prompt names worker.md, are skipped)
+                and, on any prompt of Jorge's that names Astra, lets that session start it once
+pre-merge       denies a merge (`gh pr merge`, `gh api -X PUT .../pulls/<n>/merge`,
+                or any pull-request merge or auto-merge tool) unless a PR comment's
+                first line is `AlegreStack review: PASS <head commit>`, and a merge
+                that can pin a head unless it is pinned to that head
+pre-guard       denies a helper launch whose `model` is the tier above Opus or that
+                forks the lead session, a `git push` that skips git's hooks, and (the
+                stage gate) a lead session's edit to the project's `Gate paths`, its
+                start of a helper that builds, or its launch of the other vendor, before
+                its ticket recorded the stages its size needs; it also records those
+                stages when the session runs `alegrestack stage ...`
+stage           the `alegrestack stage` command, which the hook answers in a gated project
+cost            the `alegrestack cost <codex-session-id>` command: what a Codex session spent
+
+The hooks never block a session. Only pre-merge and pre-guard deny: pre-merge
+a merge in an enrolled project or naming an enrolled project's repository (and,
+once a project is registered, one after a directory change that names no
+repository); pre-guard its helper and push rules anywhere, and the stage gate in a
+project that names `Gate paths`. When pre-guard itself fails (a bug, not a stage record it
+cannot read, which it refuses on), the call goes through with one warning line.
+"""
+import ast
+import fcntl
+import glob
+import hashlib
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+STACK = Path(__file__).resolve().parents[1]
+SETTINGS = "ALEGRESTACK.md"
+SEPARATORS = ";&|()<>\n"
+URL = re.compile(r"https?://[^/\s]+/[^/\s]+/[^/\s]+/pull/\d+")
+PULL_MERGE = re.compile(r"(?:^|/)(?:repos/(?P<owner>[^/]+)/(?P<name>[^/]+)/)?pulls/(?P<number>\d+)/merge/?$")
+GRAPHQL_MERGES = ("mergePullRequest", "enablePullRequestAutoMerge", "enqueuePullRequest")
+HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*['\"]?([A-Za-z_][\w.-]*)['\"]?")
+# Keys a merge tool may use for the pull request, its repository and the head it pins.
+URL_KEYS = ("url", "pullRequestUrl", "pull_request_url", "prUrl", "pr_url", "html_url")
+NUMBER_KEYS = ("number", "pull_number", "pullNumber", "pr_number", "prNumber", "pull_request_number",
+               "pullRequestNumber", "pr")
+HEAD_KEYS = ("expectedHeadSha", "expected_head_sha", "sha", "head_sha", "headSha",
+             "match_head_commit", "matchHeadCommit")
+# Merge tools that take no head: they arm GitHub's auto-merge, so only the review is checked.
+UNPINNABLE = ("set_auto_merge",)
+# gh pr merge flags that take a value, so their value is not the PR selector.
+VALUE_FLAGS = {"-A", "--author-email", "-b", "--body", "-F", "--body-file",
+               "--match-head-commit", "-t", "--subject", "-R", "--repo"}
+
+
+def registry():
+    """The enrolled projects on this machine, one path per line, written by install and sync."""
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    path = Path(base) / "alegrestack/projects"
+    try:
+        return [Path(line) for line in path.read_text().splitlines() if line.strip()]
+    except OSError:
+        return []
+
+
+def slug(remote):
+    """`owner/name` of a GitHub remote or PR URL, lowercase, or None."""
+    match = re.search(r"github\.com[:/]([^/\s]+)/([^/\s]+?)(?:\.git)?(?:/pull/\d+)?/?$", remote or "")
+    return f"{match.group(1)}/{match.group(2)}".lower() if match else None
+
+
+def repo_slug(value):
+    """A repository as gh takes it (`owner/name`, `github.com/owner/name` or its URL), lowercase."""
+    return slug(value) or (value or "").lower() or None
+
+
+def enrolled_slugs():
+    return {s for s in (slug(git(path, "remote", "get-url", "origin")) for path in registry()) if s}
+
+
+def read_event():
+    if sys.stdin is None or sys.stdin.isatty():
+        return {}
+    try:
+        event = json.loads(sys.stdin.read() or "{}")
+    except ValueError:
+        return {}
+    return event if isinstance(event, dict) else {}
+
+
+def git(directory, *args):
+    try:
+        result = subprocess.run(["git", "-C", str(directory), *args], capture_output=True,
+                                text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def enrolled_root(start):
+    for directory in (start, *start.parents):
+        if (directory / SETTINGS).is_file():
+            return directory
+    return None
+
+
+def find_project(cwd):
+    """Return (project root or None, git top level or None)."""
+    project = enrolled_root(cwd)
+    top = git(cwd, "rev-parse", "--show-toplevel")
+    if project or not top:
+        return project, top or None
+    # A submodule checkout, or a linked worktree of a submodule outside its parent.
+    # The shared Git directory names the parent: <parent>/.git/modules/<name> once
+    # absorbed, else <parent>/<name>/.git inside the parent's checkout.
+    candidates = [git(cwd, "rev-parse", "--show-superproject-working-tree")]
+    common = git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if "/.git/modules/" in common:
+        candidates.append(common.split("/.git/modules/", 1)[0])
+    elif common.endswith("/.git"):
+        main = common[:-len("/.git")]
+        candidates += [main, git(main, "rev-parse", "--show-superproject-working-tree")]
+    for candidate in filter(None, candidates):
+        project = enrolled_root(Path(candidate))
+        if project:
+            break
+    return project, top
+
+
+def stack_for(project):
+    """The project's pinned stack, the dev clone when it has no pin, or None for an old pin."""
+    module = project / ".alegrestack"
+    if (module / "START.md").is_file():
+        return module
+    return None if module.exists() or module.is_symlink() else STACK
+
+
+def old_pin(project):
+    return (f"The AlegreStack pin at {project / '.alegrestack'} predates START.md (or is not checked "
+            f"out). Run `alegrestack propagate {project}`, after the \"Migrate existing skills\" step "
+            f"of {STACK / 'skills/alegre-onboard/SKILL.md'}.\n")
+
+
+def context(cwd, document):
+    project, top = find_project(cwd)
+    if project is None:
+        return None, top
+    stack = stack_for(project)
+    if stack is None:
+        return old_pin(project), top
+    lines = [f"ALEGRESTACK={stack}", f"Project settings: {project / SETTINGS}"]
+    page = stack / document
+    if page.is_file():
+        lines += ["", page.read_text()]
+    else:
+        lines.append(f"AlegreStack has no {document} at {stack}.")
+    return "\n".join(lines).rstrip() + "\n", top
+
+
+def event_cwd(event):
+    cwd = event.get("cwd")
+    return Path(cwd if isinstance(cwd, str) and cwd else os.getcwd()).resolve()
+
+
+def behind(cwd):
+    """A line saying the project's pin trails the master clone, or None."""
+    project, _ = find_project(cwd)
+    module = project / ".alegrestack" if project else None
+    if module is None or not (module / "START.md").is_file():
+        return None
+    # The published main, the revision propagate moves pins to; never an unpushed local commit.
+    pin, master = git(module, "rev-parse", "HEAD"), git(STACK, "rev-parse", "refs/remotes/origin/main")
+    if not pin or not master or pin == master:
+        return None
+    count = git(STACK, "rev-list", "--count", f"{pin}..{master}")
+    if not count or count == "0":
+        return None
+    return (f"\nThis project's AlegreStack pin is {count} commits behind the published stack at {STACK}. "
+            f"Run `{STACK / 'bin/alegrestack'} propagate` to move every enrolled project.\n")
+
+
+def session_start(event):
+    cwd = event_cwd(event)
+    text, top = context(cwd, "START.md")
+    if text:
+        sys.stdout.write(text)
+        sys.stdout.write(behind(cwd) or "")
+        if event.get("source") == "compact":
+            sys.stdout.write(COMPACTED)
+    elif top and Path(top).resolve() == STACK:
+        print(f"This is the AlegreStack repository. Its starting point is {STACK / 'START.md'}.")
+
+
+INTAKE = ("AlegreStack intake, the first message of this session. If it asks for any change (code, docs, "
+          "configuration, a bug to reproduce, a build, a fix), read {next} now and do its steps 1 and 2 before "
+          "other work: name the product, find or create the ticket, and write next's steps as the session's "
+          "checklist. A read-only question needs none of this. Any request: name the session now, two or three "
+          "plain words, by a tool call (START.md, \"Talking to Jorge\"). Readers and judges come from the other "
+          "vendor. Designs use independent Opus and Sol helpers, then each reviews the other: {start}, \"Two vendors\".\n")
+ONBOARD = ("AlegreStack is not set up in {folder} (no ALEGRESTACK.md). Jorge, 2026-12-14: every new project of "
+           "his starts on the stack, sized to it. If this session will change this project or a machine it runs "
+           "on, set it up first with "
+           "{onboard}, say so in one line, then work from {start}. A read-only question, or a project that is not "
+           "Jorge's, needs none of this.\n")
+COMPACTED = ("\nThe conversation was just compacted. If next's work is under way, reread its checklist (the task "
+             "list, or checklist.md in the session's scratchpad; if it is gone, rebuild it from the ticket) "
+             "before the next step, and check every ask from Jorge against it.\n")
+
+
+def state_folder(kind):
+    base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    return Path(base) / "alegrestack" / kind
+
+
+def first_prompt(session, kind="intake"):
+    """True once per session: the first caller creates the session's marker. Without a state
+    folder every prompt counts as first, so the line is repeated rather than lost."""
+    folder = state_folder(kind)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / session).open("x").close()
+    except FileExistsError:
+        return False
+    except OSError:
+        return True
+    month_ago = time.time() - 30 * 86400  # Long after any session; a helper's use renews it.
+    for old in folder.iterdir():
+        try:
+            if old.stat().st_mtime < month_ago:
+                old.unlink()
+        except OSError:
+            pass
+    return True
+
+
+def helper_brief(prompt):
+    """A helper's brief opens with the worker.md line (START.md, Subagents)."""
+    first = prompt.lstrip().split("\n", 1)[0] if isinstance(prompt, str) else ""
+    return first.startswith("Read ") and "worker.md before anything else" in first
+
+
+def user_prompt(event):
+    """The first prompt of a session in an enrolled project gets one line that sends a change into next.
+    Each prompt of Jorge's that names Astra lets that session start it once (astra_grant)."""
+    session, prompt = event.get("session_id"), event.get("prompt")
+    if not isinstance(session, str) or not re.fullmatch(r"[\w.-]{1,128}", session):
+        return
+    opening = first_prompt(session, "opened")
+    if helper_brief(prompt):
+        if opening:  # Only the opening prompt makes a helper; the stage gate lets it through.
+            first_prompt(session, "helpers")
+        return
+    if isinstance(prompt, str) and re.search(r"\bastra\b", prompt, re.I):
+        try:
+            astra_grant(session).parent.mkdir(parents=True, exist_ok=True)
+            astra_grant(session).touch()
+        except OSError:
+            pass
+    cwd = event_cwd(event)
+    project, _ = find_project(cwd)
+    if project is None:
+        folder = unenrolled_project(cwd)
+        if folder and first_prompt(session):
+            sys.stdout.write(ONBOARD.format(folder=folder, onboard=STACK / "skills/alegre-onboard/SKILL.md",
+                                            start=STACK / "START.md"))
+        return
+    stack = stack_for(project)
+    if stack is None or not first_prompt(session):  # The first prompt in an enrolled project.
+        return
+    sys.stdout.write(INTAKE.format(next=stack / "skills/next/SKILL.md", start=stack / "START.md"))
+
+
+def unenrolled_project(cwd):
+    """The folder of one of Jorge's projects that has no stack yet, or None.
+
+    His projects live in ~/Developer (ALEGRESTACK_PROJECTS overrides it). A worktree elsewhere counts
+    by its main checkout. The stack's own repository and the projects folder itself never count."""
+    root = Path(os.environ.get("ALEGRESTACK_PROJECTS") or Path.home() / "Developer").resolve()
+    common = git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    main = Path(common).parent.resolve() if common.endswith("/.git") else None
+    folder = main or Path(git(cwd, "rev-parse", "--show-toplevel") or cwd).resolve()
+    if folder == STACK.resolve() or folder == root or root not in folder.parents:
+        return None
+    return root / folder.relative_to(root).parts[0]
+
+
+def subagent_start(event):
+    text, top = context(event_cwd(event), "worker.md")
+    if not text and top and Path(top).resolve() == STACK:
+        text = f"ALEGRESTACK={STACK}\n\n{(STACK / 'worker.md').read_text()}"
+    if text:
+        json.dump({"hookSpecificOutput": {"hookEventName": "SubagentStart",
+                                          "additionalContext": text}}, sys.stdout)
+
+
+def deny(reason):
+    json.dump({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                      "permissionDecision": "deny",
+                                      "permissionDecisionReason": reason}}, sys.stdout)
+
+
+def without_heredocs(command):
+    """Drop here-document bodies: they are text, not commands."""
+    kept, pending = [], []
+    for line in command.split("\n"):
+        if pending:
+            if line.strip() == pending[0]:
+                pending.pop(0)
+            continue
+        kept.append(line)
+        pending = HEREDOC.findall(line)
+    return "\n".join(kept)
+
+
+def segments(command):
+    """Split a shell command into the words of each simple command."""
+    command = without_heredocs(command)
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=SEPARATORS)
+    lexer.whitespace = " \t\r"
+    lexer.whitespace_split = True
+    try:
+        words = list(lexer)
+    except ValueError:  # An unclosed quote: fall back to plain words.
+        words = command.replace("\n", " ; ").split()
+    current = []
+    for word in words:
+        if word and not word.strip(SEPARATORS):
+            if current:
+                yield current
+            current = []
+        else:
+            current.append(word)
+    if current:
+        yield current
+
+
+def option(args, *names):
+    """The value of the last `--name value` or `--name=value` among args."""
+    found, index = None, 0
+    while index < len(args):
+        word = args[index]
+        for name in names:
+            if word == name and index + 1 < len(args):
+                found = args[index + 1]
+            elif name.startswith("--") and word.startswith(name + "="):
+                found = word[len(name) + 1:]
+            elif not name.startswith("--") and word.startswith(name) and len(word) > len(name):
+                found = word[len(name):]
+        index += 1
+    return found
+
+
+QUERY_FILES = {}  # One hook run checks one command: each query file is read once.
+
+
+def query_file(path):
+    """The text of a regular file, read once; never a FIFO or device, which could block or not end."""
+    key = os.path.realpath(path)
+    if key not in QUERY_FILES:
+        try:
+            QUERY_FILES[key] = path.read_text(errors="replace") if path.is_file() else ""
+        except OSError:
+            QUERY_FILES[key] = ""
+    return QUERY_FILES[key]
+
+
+def graphql_texts(args, cwd):
+    """The words of a `gh api graphql` call, and the text of the files it reads its query from."""
+    texts = list(args)
+    for index, word in enumerate(args):
+        value = None
+        if word in ("-F", "--field", "--input") and index + 1 < len(args):
+            value = args[index + 1]
+        elif word.startswith(("--field=", "--input=")):
+            value = word.split("=", 1)[1]
+        elif word.startswith("-F") and len(word) > 2:
+            value = word[2:]
+        if value is None:
+            continue
+        name = value if word.startswith("--input") else value.partition("=@")[2] if "=@" in value else ""
+        if name == "-":
+            texts.append(GRAPHQL_MERGES[0])  # A body on stdin cannot be read here: judge it a merge.
+        elif name:
+            texts.append(query_file(Path(cwd) / os.path.expanduser(name)))
+    return texts
+
+
+def merge_request(words, cwd):
+    """Describe a merge in one simple command, or return None."""
+    env, rest, runners = unwrap(words)
+    if not rest or os.path.basename(rest[0]) != "gh":
+        return None
+    request = merge_words(env, rest, cwd)
+    if request is None:
+        return None
+    request["chdir"] = CHDIR in runners
+    if "xargs" in runners and not request.get("refusal"):
+        request["refusal"] = ("xargs adds words AlegreStack cannot see to this merge. Name the pull "
+                              "request in the command itself: `gh pr merge <n> --match-head-commit <sha>`.")
+    return request
+
+
+def merge_words(env, words, cwd):
+    repo = env.get("GH_REPO")
+    if words[1:3] == ["pr", "merge"]:
+        args = words[3:]
+        selector, index = None, 0
+        while index < len(args):
+            word = args[index]
+            if word in VALUE_FLAGS:
+                index += 2
+                continue
+            if not word.startswith("-") and selector is None:
+                selector = word
+            index += 1
+        return {"selector": selector, "repo": option(args, "-R", "--repo") or repo,
+                "head": option(args, "--match-head-commit"), "flag": "--match-head-commit <sha>",
+                "disable": "--disable-auto" in args}
+    if words[1:2] == ["api"]:
+        args = words[2:]
+        if "graphql" in args and any(m in t for t in graphql_texts(args, cwd) for m in GRAPHQL_MERGES):
+            return {"selector": None, "repo": repo, "head": None, "flag": "", "disable": False,
+                    "graphql": True,
+                    "refusal": "A GraphQL merge names the pull request by node id, so AlegreStack "
+                               "cannot check its review. Merge with `gh pr merge <n> "
+                               "--match-head-commit <sha>` instead."}
+        method = option(args, "-X", "--method") or ""
+        paths = [w for w in args if PULL_MERGE.search(w)]
+        if method.upper() != "PUT" or not paths:
+            return None
+        match = PULL_MERGE.search(paths[0])
+        owner, name, number = match.group("owner", "name", "number")
+        if owner and not owner.startswith("{"):
+            repo = f"{owner}/{name}"
+        head = None
+        for flag in ("-f", "--raw-field", "-F", "--field"):
+            for index, word in enumerate(args[:-1]):
+                if word == flag and args[index + 1].startswith("sha="):
+                    head = args[index + 1][4:]
+        return {"selector": number, "repo": repo, "head": head, "flag": "-f sha=<sha>",
+                "disable": False}
+    return None
+
+
+def moves_directory(words):
+    env, words, _ = unwrap(words)
+    if "GIT_DIR" in env or (words and words[0] in ("cd", "pushd", "popd")):
+        return True
+    return bool(words) and os.path.basename(words[0]) == "git" and any(
+        w == "-C" or w.startswith("--git-dir") for w in words[1:])
+
+
+def merges(command, cwd):
+    """Yield (merge request, whether it runs in another directory than the session's)."""
+    moved = False
+    for words in segments(command):
+        request = merge_request(words, cwd)
+        if request:
+            yield request, moved or request["chdir"]
+        moved = moved or moves_directory(words)
+
+
+def reviewed_pr(cwd, selector, repo):
+    """Return (pr, None) or (None, reason) for the pull request gh resolves."""
+    view = ["gh", "pr", "view", *([selector] if selector else []), *(["--repo", repo] if repo else []),
+            "--json", "number,headRefOid,comments"]
+    try:
+        result = subprocess.run(view, cwd=cwd, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as error:
+        return None, f"AlegreStack could not check the review: {' '.join(view)} failed ({error})."
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip().splitlines()
+        return None, (f"AlegreStack could not check the review: {' '.join(view)} failed"
+                      f" ({detail[0] if detail else f'exit {result.returncode}'}).")
+    try:
+        pr = json.loads(result.stdout)
+        head = pr["headRefOid"]
+        comments = pr.get("comments") or []
+    except (ValueError, KeyError, TypeError):
+        return None, "AlegreStack could not read the pull request from gh."
+    expected = f"AlegreStack review: PASS {head}"
+    for comment in comments:
+        lines = ((comment or {}).get("body") or "").strip().splitlines()
+        if lines and lines[0].strip() == expected:
+            return pr, None
+    return None, (f"No review covers the head commit of PR {pr.get('number', selector or '')} "
+                  f"({head}). After the independent review passes, the session (reviewers are "
+                  f"read-only) posts a PR comment whose first line is `{expected}` (alegre-review, "
+                  f"\"Record the result\"). The merge waits for that comment.")
+
+
+MOVED = ("This command changes directory before the merge, so AlegreStack cannot tell which "
+         "repository it merges in. Pass `--repo <owner>/<name>` or the PR URL.")
+
+
+def check_merge(cwd, request, moved):
+    if request["disable"]:
+        return None
+    if request.get("refusal"):
+        return request["refusal"]
+    selector, repo = request["selector"], request["repo"]
+    if moved and not repo and not URL.match(selector or ""):
+        return MOVED
+    pr, reason = reviewed_pr(cwd, selector, repo)
+    if reason:
+        return reason
+    head = pr["headRefOid"]
+    if request.get("pinless"):
+        return None
+    if (request["head"] or "").lower() != head.lower():
+        return (f"Pin the merge to the reviewed head: pass `{request['flag'].replace('<sha>', head)}` "
+                f"(PR {pr.get('number', selector or '')} carries `AlegreStack review: PASS {head}`), "
+                f"so a commit pushed after the review cannot land with it.")
+    return None
+
+
+def words_of(name):
+    """The lowercase words of a tool name: `mcp__t3__pull_request_merge`, `mergePullRequest`."""
+    return re.findall(r"[a-z]+|\d+", re.sub(r"([a-z])([A-Z])", r"\1 \2", name).lower())
+
+
+def merge_tool(name):
+    """A tool, not the shell, that merges a pull request or turns on its auto-merge."""
+    found = set(words_of(name))
+    return "merge" in found and bool(found & {"pull", "pr", "pulls", "prs"})
+
+
+def tool_merge_request(tool, tool_input):
+    """Describe a merge tool's call like a gh merge; None when it turns auto-merge off."""
+    if tool_input.get("enabled") is False:
+        return None
+    refusal = None
+    if tool_input.get("stack") is True:
+        refusal = ("A stack merge lands every layer below this PR in one call, and AlegreStack checks "
+                   "one PR's review. Merge each layer on its own, lowest first.")
+    # Only a field that names the pull request: a commit message may quote another PR's URL.
+    url = next((v for k in URL_KEYS if isinstance(v := tool_input.get(k), str) and URL.match(v)), None)
+    number = next((tool_input[k] for k in NUMBER_KEYS
+                   if isinstance(tool_input.get(k), (int, str)) and str(tool_input[k]).isdigit()), None)
+    repo = next((v for k in ("repository", "repo", "full_name", "fullName")
+                 if isinstance(v := tool_input.get(k), str) and "/" in v), None)
+    owner, name = tool_input.get("owner"), tool_input.get("repo") or tool_input.get("name")
+    if not repo and isinstance(owner, str) and isinstance(name, str):
+        repo = f"{owner}/{name}"
+    selector = url or (str(number) if number is not None else None)
+    # The branch checked out here says nothing about the other machine's: it must name the PR.
+    if not refusal and tool_input.get("environmentId") and not url and (number is None or not repo):
+        refusal = ("This merge runs on another machine, so AlegreStack cannot tell which pull request "
+                   "the branch here would name. Pass the repository and number, or the PR URL.")
+    pinless = "_".join(words_of(tool)).endswith(UNPINNABLE)
+    if not refusal and pinless and not url:
+        refusal = ("This auto-merge tool takes the pull request's URL, and AlegreStack checks the review "
+                   "of that pull request only. Pass `url` with the PR URL.")
+    pin = next((k for k in HEAD_KEYS if k in tool_input), None)
+    return {"selector": selector, "repo": repo, "head": tool_input.get(pin) if pin else None,
+            "flag": f"{pin or 'the expected-head field'}: <sha>", "disable": False,
+            "pinless": pinless, "refusal": refusal}
+
+
+def gated(event):
+    """The kind of merge this tool call is: 'bash', 'tool' or None."""
+    tool_input = event.get("tool_input")
+    name = event.get("tool_name")
+    if isinstance(name, str) and name != "Bash" and merge_tool(name):
+        return "tool"
+    command = tool_input.get("command") if isinstance(tool_input, dict) else None
+    if isinstance(command, str) and any(True for _ in merges(command, event_cwd(event))):
+        return "bash"
+    return None
+
+
+def named_slug(request):
+    return slug(request["selector"] or "") or repo_slug(request["repo"])
+
+
+def pre_merge(event):
+    """Gate a merge run in an enrolled project, or one that names an enrolled project's repository."""
+    kind = gated(event)
+    if kind is None:
+        return
+    cwd = event_cwd(event)
+    project, _ = find_project(cwd)
+    tool_input = event.get("tool_input")
+    if not isinstance(tool_input, dict):
+        if project:
+            deny("AlegreStack could not read this merge request's input.")
+        return
+    if kind == "tool":
+        request = tool_merge_request(event.get("tool_name"), tool_input)
+        if request and request["repo"] and not request["selector"] and not request["refusal"]:
+            # gh needs a selector beside --repo: the pull request of the branch checked out here.
+            request["selector"] = git(cwd, "branch", "--show-current") or None
+            if not request["selector"]:
+                request["refusal"] = ("This merge names a repository but no pull request, and no branch "
+                                      "is checked out here. Pass the PR number or URL.")
+        requests = [(request, False)] if request else []
+    else:
+        requests = list(merges(tool_input["command"], cwd))
+    enrolled = None if project else enrolled_slugs()
+    for request, moved in requests:
+        if project is None:
+            named = named_slug(request)
+            if named is None and moved and not request["disable"] and enrolled:
+                # It may run in an enrolled project; only the repository can say which.
+                return deny(MOVED)
+            if request.get("refusal") and named is None and registry():
+                # A node id, a stack or another machine: its repository is unknown here.
+                return deny(request["refusal"])
+            if named not in enrolled:
+                continue
+        reason = check_merge(cwd, request, moved)
+        if reason:
+            return deny(reason)
+
+
+# pre-guard: the helper and push rules a helper's definition cannot carry.
+EXTRA_HEAVY = "fable"  # The tier above Opus: only Jorge starts it, and only for a lead session.
+AGENT_TOOLS = {"Agent", "Task"}
+
+
+def helper_tool(name):
+    """The kind of tool that starts a helper: "agent" (Agent, Task or a `spawn_agent` tool),
+    "delegate" (a `delegate_task` tool), or None."""
+    joined = "_".join(words_of(name)) if isinstance(name, str) else ""
+    if name in AGENT_TOOLS or joined.endswith("spawn_agent"):
+        return "agent"
+    return "delegate" if joined.endswith("delegate_task") else None
+AGENT_TYPES = "alegre-worker, alegre-reviewer, alegre-scout or alegre-verifier"
+SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
+# git's options before the subcommand that take a separate value.
+GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env",
+                     "--super-prefix", "--attr-source", "--exec-path"}
+# Programs that run the command after their own options, with the options that take a value.
+RUNNERS = {
+    "env": {"-u", "--unset", "-C", "--chdir"}, "command": set(), "exec": {"-a"}, "time": set(),
+    "nohup": set(), "nice": {"-n", "--adjustment"}, "timeout": {"-s", "--signal", "-k", "--kill-after"},
+    "sudo": {"-u", "--user", "-g", "--group", "-C", "--close-from", "-D", "--chdir", "-h", "--host",
+             "-p", "--prompt", "-r", "--role", "-t", "--type", "-T", "--command-timeout",
+             "-U", "--other-user", "-R", "--chroot"},
+    "xargs": {"-a", "--arg-file", "-d", "--delimiter", "-E", "-I", "-L", "-n", "--max-args",
+              "-P", "--max-procs", "-s", "--max-chars"},
+    "rtk": set(), "caffeinate": {"-t", "-w"}, "stdbuf": {"-i", "-o", "-e"},
+}
+# A runner's options that start the command in another folder (`sudo -C` closes descriptors).
+CHDIR_OPTIONS = {"env": ("-C", "--chdir"), "sudo": ("-D", "--chdir")}
+CHDIR = "chdir"  # Listed among the runners when one of those options is passed.
+# Shell words that start a command without being one (`do git push`, `{ git push; }`).
+KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "{", "(", "!"}
+RTK_RUNS = {"err", "test", "summary", "run", "bypass"}  # rtk subcommands that run the rest.
+# When a push's words come from text the guard cannot parse (xargs, a shell reading stdin or a
+# here-document), the whole command is refused if it names a push and one of these.
+TEXT_PUSH = re.compile(r"\bgit\b[^;&|\n]*\bpush\b")
+SKIP_MARK = re.compile(r"--no-veri|core\.hookspath|\bLEFTHOOK=(?:0|false|off|no)\b|"
+                       r"\bLEFTHOOK_EXCLUDE=\S|\bHUSKY=0\b", re.I)
+
+
+def warn(message):
+    json.dump({"systemMessage": message}, sys.stdout)
+
+
+ASTRA_GRANT_HOURS = 24
+
+
+def astra_grant(session):
+    """The marker of one Astra launch Jorge granted a session by naming Astra in his prompt. Named by
+    the id's hash: ids differ only in case on a case-insensitive disk."""
+    return state_folder("astra") / hashlib.sha256(session.encode()).hexdigest()
+
+
+def astra_named(event):
+    """Jorge named Astra in a recent prompt of this lead session and no launch has used it yet."""
+    session = event.get("session_id")
+    if not isinstance(session, str) or not session or helper_session(event):
+        return False
+    grant = astra_grant(session)
+    try:
+        if time.time() - grant.stat().st_mtime < ASTRA_GRANT_HOURS * 3600:
+            return True
+        grant.unlink()
+    except OSError:
+        pass
+    return False
+
+
+def use_astra_grant(event):
+    """An allowed Astra launch uses the grant: one launch per message of Jorge's that names it, so a
+    helper sharing the lead's session id (Codex) cannot start another."""
+    try:
+        astra_grant(event["session_id"]).unlink()
+    except (OSError, KeyError, TypeError, AttributeError):
+        pass
+
+
+def helper_model(tool_input):
+    target = tool_input.get("target")
+    model = tool_input.get("model") or (target.get("model") if isinstance(target, dict) else None)
+    return model if isinstance(model, str) else None
+
+
+def bad_agent(tool, tool_input, event=None):
+    target = tool_input.get("target")
+    model = tool_input.get("model") or (target.get("model") if isinstance(target, dict) else None)
+    if isinstance(model, str) and EXTRA_HEAVY in model.lower():
+        return (f"Helpers run on Opus or smaller; `{model}` is the tier above it, which only Jorge "
+                f"starts, and only for a lead session. Drop `model` and pass `subagent_type` "
+                f"{AGENT_TYPES}: its definition sets the model.")
+    if isinstance(model, str) and "astra" in model.lower() and not astra_named(event or {}):
+        return (f"Only Jorge starts Astra: a session may when his own message names it. Use a Sol-pinned "
+                f"role or request Sol explicitly instead of {model}.")
+    if tool not in AGENT_TOOLS and not model:
+        if helper_tool(tool) == "delegate":
+            return "Set target.model to the available Opus or Sol model so the child cannot inherit the lead's model."
+        if tool_input.get("agent_type") not in {"alegre-worker", "alegre-reviewer", "alegre-scout", "alegre-verifier"}:
+            return ("Use a Sol-pinned AlegreStack role. If unavailable, start a fresh helper with "
+                    "fork_turns=none and an explicit Sol model.")
+    kind = tool_input.get("subagent_type")
+    if isinstance(kind, str) and kind.strip().lower() == "fork":
+        return (f"A fork runs on the lead session's model and cannot name its own. Start a fresh "
+                f"helper with `subagent_type` {AGENT_TYPES} and a brief instead.")
+    return None
+
+
+def unwrap(words):
+    """Return (environment assignments, the program's words, the runners passed).
+
+    The runners include CHDIR when one of them starts the program in another folder.
+    """
+    assignments, runners, index, runner, positional = {}, [], 0, None, 0
+    while index < len(words):
+        word = words[index]
+        base = os.path.basename(word)
+        name, equals, value = word.partition("=")
+        if equals and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+            assignments[name] = value
+        elif runner and word == "--":
+            runner = "--"
+        elif runner and runner != "--" and word.startswith("-") and word != "-":
+            short, long = CHDIR_OPTIONS.get(runner, (None, None))
+            if word in (short, long) or word.startswith(f"{long}=") or (
+                    short and word.startswith(short) and not word.startswith("--")):
+                runners.append(CHDIR)
+            index += word in RUNNERS[runner] and "=" not in word
+        elif positional:
+            positional -= 1
+        elif base in RUNNERS:
+            runner = base
+            runners.append(base)
+            positional = base == "timeout"  # its duration
+        elif runner == "rtk" and word in RTK_RUNS:
+            pass
+        elif runner is None and word in KEYWORDS:
+            pass
+        else:
+            break
+        index += 1
+    return assignments, words[index:], runners
+
+
+def inner_command(words):
+    """The command string of `bash -c '<string>'` or `eval <words>`, else None."""
+    name = os.path.basename(words[0])
+    if name == "eval":
+        return " ".join(words[1:])
+    if name not in SHELLS:
+        return None
+    string, index = False, 1
+    while index < len(words) and words[index][:1] in "-+" and words[index] != "--":
+        word = words[index]
+        string = string or (not word.startswith("--") and "c" in word[1:])
+        index += 2 if word in ("-o", "+o", "-O", "+O", "--rcfile", "--init-file") else 1
+    index += index < len(words) and words[index] == "--"
+    return words[index] if string and index < len(words) else None
+
+
+def reads_stdin(words):
+    """A shell with no command string and no script reads its commands from stdin."""
+    if os.path.basename(words[0]) not in SHELLS:
+        return False
+    options = [word for word in words[1:] if word[:1] in "-+"]
+    return "-s" in options or len(options) == len(words) - 1
+
+
+def substitutions(command):
+    """The commands in backticks and `$(...)`, outside single quotes and here-documents."""
+    text = re.sub(r"'[^']*'", "''", without_heredocs(command))
+    return re.findall(r"`([^`]*)`", text) + re.findall(r"\$\(([^()]*)\)", text)
+
+
+def git_words(words):
+    """For a git command, return (its -c and --config-env settings, the words from the subcommand)."""
+    if os.path.basename(words[0]) != "git":
+        return None
+    config, index = [], 1
+    while index < len(words) and words[index].startswith("-"):
+        word = words[index]
+        if word in ("-c", "--config-env") and index + 1 < len(words):
+            config.append((word, words[index + 1]))
+        elif word.startswith("--config-env="):
+            config.append(("--config-env", word.split("=", 1)[1]))
+        index += 2 if word in GIT_VALUE_OPTIONS else 1
+    return config, words[index:]
+
+
+def skipped_hooks(env, config, args):
+    """How a `git push` with these settings and arguments skips git's hooks, or None."""
+    found = None
+    for word in args:
+        if word == "--":
+            break
+        # git takes an unambiguous prefix of a long option.
+        if len(word) >= len("--no-veri") and "--no-verify".startswith(word):
+            found = word
+        elif len(word) >= len("--veri") and "--verify".startswith(word):
+            found = None
+    for flag, value in config:
+        if value.split("=", 1)[0].lower() == "core.hookspath":
+            found = f"{flag} {value}"
+    for name, value in env.items():
+        skip = ((name == "LEFTHOOK" and value.lower() in ("0", "false", "off", "no"))
+                or (name == "LEFTHOOK_EXCLUDE" and value)
+                or (name == "HUSKY" and value == "0")
+                or (name == "GIT_CONFIG_PARAMETERS" and "core.hookspath" in value.lower())
+                or (name.startswith("GIT_CONFIG_KEY_") and value.lower() == "core.hookspath"))
+        if skip:
+            found = f"{name}={value}"
+    return found
+
+
+def push_findings(command, depth=0, exported=None):
+    """Yield ("push", how it skips hooks or None), ("hooks", a hooks-path change) and
+    ("opaque", a runner fed unparsed text) for what the command runs, nested commands included."""
+    exported = dict(exported or {})
+    nested = substitutions(command)
+    for words in segments(command):
+        env, words, runners = unwrap(words)
+        if "xargs" in runners:
+            yield "opaque", "xargs"
+        if not words:
+            exported.update(env)
+            continue
+        if words[0] == "export":
+            exported.update(unwrap(words[1:])[0])
+            continue
+        inner = inner_command(words)
+        if inner is None and runners and len(words) == 1 and " " in words[0]:
+            inner = words[0]  # `rtk run '<string>'` and the like
+        if inner is not None:
+            if depth < 3:
+                yield from push_findings(inner, depth + 1, {**exported, **env})
+            continue
+        if reads_stdin(words):
+            yield "opaque", words[0]
+            continue
+        git = git_words(words)
+        if not git or not git[1]:
+            continue
+        config, (subcommand, *args) = git
+        if subcommand == "push":
+            yield "push", skipped_hooks({**exported, **env}, config, args)
+        elif subcommand == "config":
+            keys = [i for i, word in enumerate(args) if word.lower() == "core.hookspath"]
+            if keys and keys[0] + 1 < len(args):
+                value = args[keys[0] + 1]
+                kind = "hooks-off" if value.strip().rstrip("/") in ("", "/dev/null") else "hooks"
+                yield kind, f"git config core.hooksPath {value}"
+        elif subcommand == "submodule" and "foreach" in args:
+            rest = args[args.index("foreach") + 1:]
+            while rest and rest[0] in ("--recursive", "-q", "--quiet"):
+                rest = rest[1:]
+            nested.append(" ".join(rest))
+    for inner in nested:
+        if depth < 3:
+            yield from push_findings(inner, depth + 1, exported)
+
+
+def hookless_push(command):
+    findings = list(push_findings(command))
+    found = next((detail for kind, detail in findings if kind == "push" and detail), None)
+    if not found and any(kind == "push" for kind, _ in findings):
+        found = next((detail for kind, detail in findings if kind.startswith("hooks")), None)
+    if not found:
+        found = next((detail for kind, detail in findings if kind == "hooks-off"), None)
+    mark = SKIP_MARK.search(command)
+    if not found and mark and TEXT_PUSH.search(command) and any(kind == "opaque" for kind, _ in findings):
+        found = mark.group(0)
+    if found:
+        return (f"This push skips git's hooks (`{found}`), so the project's pre-push check would not "
+                f"run. Push without it; if the hook fails, fix what it reports. The project's "
+                f"`ALEGRESTACK.md` names its battery and hooks.")
+    return None
+
+
+# A blind wait: Jorge's rule is the host's monitor or wait tool, never a sleep or a polling loop
+# (skills/next/SKILL.md, "Long-running commands and stalls"). Short pauses stay allowed.
+SLEEP_LIMIT = 30
+SLEEP_UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
+
+
+# A `sleep` that starts a command in the text itself, after optional runners: never one inside quotes.
+SLEEP_START = re.compile(r"(?:^|[;&|({\n]|\b(?:do|then|else))\s*(?:[A-Za-z_]\w*=\S*\s+|(?:env|command|exec)\s+"
+                         r"|timeout\s+\S+\s+)*sleep\s")
+
+
+def sleep_seconds(args):
+    """The longest duration among a `sleep`'s arguments, or None when one is not a literal duration.
+    The longest, not the sum: a redirection's descriptor (`2>/dev/null`) reaches here as a bare number."""
+    longest = 0.0
+    for arg in args:
+        if arg == "infinity":
+            return float("inf")
+        match = re.fullmatch(r"(\d+(?:\.\d+)?|\.\d+)([smhd]?)", arg)
+        if not match:
+            return None
+        longest = max(longest, float(match.group(1)) * SLEEP_UNITS[match.group(2)])
+    return longest
+
+
+# A loop keyword that starts a command in the text itself, as SLEEP_START does for `sleep`.
+LOOP_START = re.compile(r"(?:^|[;&|({\n]|\b(?:do|then|else))\s*(?:while|until|for)\s")
+LOOPS = {"while", "until", "for"}
+POLLS = {"while", "until"}  # A `for` loop walks a list; only these wait on a condition.
+PYTHONS = re.compile(r"python[\d.]*")
+SSH_VALUE_OPTIONS = set("BbcDEeFIiJLlmOoPpQRSWw")  # ssh's options that take a value.
+SSH_NO_COMMAND = set("GN")  # ssh's options that run no remote command.
+
+
+def ssh_command(words):
+    """The remote command of an `ssh` call: the words after its options and the host."""
+    index = 1
+    while index < len(words) and words[index].startswith("-") and words[index] != "-":
+        letters = words[index][1:]
+        if letters == "-":
+            index += 1
+            break
+        for position, letter in enumerate(letters):
+            if letter in SSH_NO_COMMAND:
+                return None
+            if letter in SSH_VALUE_OPTIONS:
+                index += position == len(letters) - 1
+                break
+        index += 1
+    return " ".join(words[index + 1:]) or None
+
+
+def shell_command(words):
+    """The command string a shell runs, or None when it only checks syntax (`-n`, `-o noexec`)."""
+    options = []
+    for word in words[1:]:
+        if word[:1] not in "-+" or word == "--":
+            break
+        options.append(word)
+    if any(not word.startswith("--") and "n" in word[1:] for word in options if word[:1] == "-") or (
+            "noexec" in words and "-o" in options):
+        return None
+    return inner_command(words)
+
+
+def python_code(words):
+    """The code of `python -c <code>`, else None."""
+    for index, word in enumerate(words[1:], 1):
+        if word == "-c":
+            return words[index + 1] if index + 1 < len(words) else None
+        if not word.startswith("-"):
+            return None
+    return None
+
+
+def python_sleeps(code, looping=False):
+    """(call, in a loop) for each real `sleep(...)` call in Python code that waits blind: any call
+    inside a `while` loop, else a literal duration of SLEEP_LIMIT or more. Text in strings and
+    comments is not a call; code that cannot be parsed or walked matches nothing."""
+    found = []
+    try:
+        stack = [(ast.parse(code), looping)]
+        while stack:
+            node, polling = stack.pop()
+            polling = polling or isinstance(node, ast.While)
+            if isinstance(node, ast.Call) and (getattr(node.func, "attr", None)
+                                               or getattr(node.func, "id", None)) == "sleep":
+                first = node.args[0] if node.args else None
+                seconds = first.value if isinstance(first, ast.Constant) else None
+                if polling:
+                    found.append(("sleep(...)" if seconds is None else f"sleep({seconds})", True))
+                elif isinstance(seconds, (int, float)) and seconds >= SLEEP_LIMIT:
+                    found.append((f"sleep({seconds:g})", False))
+            stack.extend((child, polling) for child in ast.iter_child_nodes(node))
+    except (RecursionError, SyntaxError, ValueError, MemoryError):
+        return []
+    return found
+
+
+def heredoc_bodies(command):
+    """(the words of the command that opened a here-document, its body), in order."""
+    found, pending, body = [], [], []
+    for line in command.split("\n"):
+        if pending:
+            if line.strip() == pending[0][1]:
+                found.append((pending.pop(0)[0], "\n".join(body)))
+                body = []
+            else:
+                body.append(line)
+            continue
+        for match in HEREDOC.finditer(line):
+            opened = list(segments(line[:match.start()]))
+            pending.append((opened[-1] if opened else [], match.group(1)))
+    return found
+
+
+def blind_waits(command, depth=0, looping=False):
+    """Yield (what waits, whether it polls in a loop) for each blind wait the command starts: a
+    `sleep` of SLEEP_LIMIT or more, or any `sleep` in a `while` or `until` loop. Besides the command
+    itself it reads only words the shell has already split: ssh's remote command, `bash -c` and
+    `sh -c`, `python -c` code, and a here-document fed to a bare `python` or `python -`."""
+    if depth > 4 or "sleep" not in command:
+        return
+    plain = without_heredocs(command)
+    starts, loops, open_loops = SLEEP_START.search(plain), LOOP_START.search(plain), []
+    for words in segments(command):
+        while len(words) > 1 and words[0] in ("do", "then", "else", "elif", "{"):
+            words = words[1:]  # `do while ...` opens a loop inside another one.
+        if loops and words[0] in LOOPS:
+            open_loops.append(words[0])
+            words = words[1:]
+        elif loops and words[0] == "done":
+            open_loops = open_loops[:-1]
+            continue
+        polling = looping or bool(POLLS & set(open_loops))
+        _, program, _ = unwrap(words)
+        if not program:
+            continue
+        name = os.path.basename(program[0])
+        if name == "sleep" and polling:
+            yield " ".join(program), True
+        elif name == "sleep" and starts:
+            seconds = sleep_seconds(program[1:])
+            if seconds is not None and seconds >= SLEEP_LIMIT:
+                yield " ".join(program), False
+        elif name == "ssh":
+            yield from blind_waits(ssh_command(program) or "", depth + 1, polling)
+        elif name in SHELLS:
+            yield from blind_waits(shell_command(program) or "", depth + 1, polling)
+        elif PYTHONS.fullmatch(name):
+            yield from python_sleeps(python_code(program) or "", polling)
+    for opened, body in heredoc_bodies(command):
+        _, program, _ = unwrap(opened)
+        if program and PYTHONS.fullmatch(os.path.basename(program[0])) and program[1:] in ([], ["-"]):
+            yield from python_sleeps(body, looping)
+
+
+def long_sleep(command):
+    for wait, looped in blind_waits(command):
+        where = " in a loop" if looped else ""
+        return (f"`{wait}`{where} waits blind. Run the work in the background and wait on it with the "
+                f"host's wait or monitor tool, or on a helper's completion; never a sleep or a polling "
+                f"loop ({STACK / 'skills/next/SKILL.md'}, \"Long-running commands and stalls\"). A single "
+                f"pause under {SLEEP_LIMIT} seconds outside a loop is fine.")
+    return None
+
+
+SESSION_COST = re.compile(r"\bsession-cost\b")
+
+
+def codex_session_cost(event, command):
+    """`session-cost` reads Claude transcripts only; a Codex session gets the command that reads its own."""
+    if host_vendor(event) != "codex" or not SESSION_COST.search(without_heredocs(command)):
+        return None
+    for words in segments(command):
+        _, program, _ = unwrap(words)
+        if program and PYTHONS.fullmatch(os.path.basename(program[0])):
+            program = program[1:]
+        if program and os.path.basename(program[0]) == "session-cost":
+            session = event.get("session_id") or "<this session's id>"
+            return (f"`session-cost` reads Claude transcripts only, and this is a Codex session. Run "
+                    f"`alegrestack cost {session}` instead: it reads this session's Codex rollout.")
+    return None
+
+
+def cost_command(args):
+    """`alegrestack cost <codex-session-id>`: one line on what a Codex session spent, from its rollout."""
+    session = args[0] if args else ""
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    name = f"rollout-*-{glob.escape(session)}.jsonl"
+    paths = sorted(home.glob(f"sessions/*/*/*/{name}")) + sorted(home.glob(f"archived_sessions/{name}"))
+    if not session or not paths:
+        print(f"no Codex rollout for session {session}", file=sys.stderr)
+        return 1
+    usage, contexts, helpers = None, [], 0
+    with open(paths[-1], errors="ignore") as stream:
+        for line in stream:
+            if '"token_count"' not in line and '"function_call"' not in line:
+                continue  # A rollout runs to hundreds of MB; parse only the records counted here.
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            payload = entry.get("payload") if isinstance(entry, dict) else None
+            if not isinstance(payload, dict):
+                continue
+            info = payload.get("info")
+            if payload.get("type") == "token_count" and isinstance(info, dict):
+                total, last = info.get("total_token_usage"), info.get("last_token_usage")
+                usage = total if isinstance(total, dict) and total else usage
+                if isinstance(last, dict) and isinstance(last.get("total_tokens"), int):
+                    contexts.append(last["total_tokens"])
+            elif payload.get("type") == "function_call" and helper_tool(payload.get("name")):
+                helpers += 1
+    if not usage or not contexts:
+        print(f"no token counts in the Codex rollout for session {session}", file=sys.stderr)
+        return 1
+
+    def amount(tokens):
+        return f"{tokens / 1e6:.1f}M" if tokens >= 1e6 else f"{tokens // 1000}k"
+    print(f"Spent {amount(usage.get('total_tokens', 0))} tokens: {amount(usage.get('cached_input_tokens', 0))} "
+          f"cached input, {amount(usage.get('output_tokens', 0))} output; {helpers} helper "
+          f"start{'' if helpers == 1 else 's'}. Context: peak {max(contexts) // 1000}k, "
+          f"start {contexts[0] // 1000}k.")
+    return 0
+
+
+# The stage gate (next, steps 3 and 4). A project opts in with a `**Gate paths:**` line in the
+# ALEGRESTACK.md of its main checkout. This hook records each lead session's current ticket run
+# itself, when the session runs `alegrestack stage ...`, under the session id it gates by, in the
+# repository's common Git folder (shared by every worktree, never committed):
+# <common git dir>/alegrestack/runs/<session>.json
+#   {"ticket": "ENG-460", "size": "Risky", "stages": {"intake": {"at": "<UTC>", "size": "Risky"},
+#    "twinned": {..., "no_twins": "<why>"}, "waived": {..., "by": "jorge", "why": "..."}}}
+# A stage counts at the size it was recorded at or a smaller one. `done` deletes the record, so a
+# reopen starts fresh; the ticket keeps the history. Shell writes are not gated: the gate keeps
+# a session on next's order, it is not a sandbox.
+STAGES = ("intake", "grilled", "twinned", "challenged", "waived", "done")
+SIZES = ("Tiny", "Small", "Normal", "Risky")
+TWIN_REFS = ("opus_proposal", "sol_proposal", "opus_critique", "sol_critique")
+TWIN_OPTIONS = (*TWIN_REFS, "no_twins")
+TWIN_FORM = " ".join(f'--{name.replace("_", "-")} "<{name.replace("_", " ")} ref>"' for name in TWIN_REFS)
+NO_TWINS_FORM = '--no-twins "<why>"'
+NEEDS = {"Tiny": (), "Small": ("grilled",), "Normal": ("grilled", "challenged"),
+         "Risky": ("grilled", "twinned", "challenged")}
+# What each kind of call waits for, out of its size's NEEDS: an edit, or a helper that writes in
+# the shared checkout ("build"); a writing helper in its own worktree, such as the challenge's
+# adversaries ("probe"); a launch of the other vendor ("vendor").
+KINDS = {"build": lambda need: need, "probe": lambda need: [s for s in need if s != "challenged"],
+         "vendor": lambda need: [s for s in need if s == "grilled"]}
+TICKET = re.compile(r"[A-Za-z0-9][\w.#-]{0,63}")
+GATE_LINE = re.compile(r"^[\s>*_-]*Gate paths[\s:.*_]*(.*)$", re.M)
+EXEMPT = re.compile(r"(?:^|/)(?:tests?|__tests__)/|(?:^|/)test_[^/]*$|[._](?:test|spec)\.[^/]+$"
+                    r"|\.(?:md|mdx|txt)$")  # Tests and docs are never held.
+PATCH_FILE = re.compile(r"^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)\s*$", re.M)
+EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+BUILDERS = {"alegre-worker", "general-purpose", "worker", "default"}  # Helpers that write code.
+SHELL_VALUE_OPTIONS = {"-o", "+o", "-O", "+O", "--rcfile", "--init-file"}
+
+
+def worktree_top(path):
+    for folder in (path, *path.parents):
+        if (folder / ".git").exists():
+            return folder
+    return None
+
+
+def policy(top, session):
+    """Gate paths, stack, session record, and the checkout's path relative to the policy root."""
+    common = git(top, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    main = Path(common).parent if common.endswith("/.git") else top
+    if common and not common.endswith("/.git"):
+        checkout = git(top, "config", "--local", "--get", "core.worktree")
+        if checkout:
+            main = (Path(common) / checkout).resolve()
+    project = enrolled_root(main) or main
+    try:
+        match = GATE_LINE.search((project / SETTINGS).read_text())
+    except OSError:
+        match = None
+    prefixes = [p.strip().strip("/") for p in re.findall(r"`([^`]+)`", match.group(1))] if match else []
+    if prefixes and project != main:
+        common = git(project, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    record = Path(common) / "alegrestack/runs" / f"{session}.json" if common and session else None
+    return prefixes, stack_for(project) or STACK, record, main.relative_to(project)
+
+
+def load_run(record):
+    """(run or None, problem or None)."""
+    try:
+        run = json.loads(record.read_text())
+    except FileNotFoundError:
+        return None, None
+    except (OSError, ValueError, AttributeError) as error:
+        return None, f"{record} cannot be read ({error})"
+    stages = run.get("stages") if isinstance(run, dict) else None
+    if not (isinstance(stages, dict) and isinstance(run.get("ticket"), str) and run.get("size") in SIZES
+            and all(isinstance(entry, dict) and entry.get("size") in SIZES for entry in stages.values())):
+        return None, f"{record} is not a stage record"
+    return run, None
+
+
+def counted(run):
+    """The stages recorded at the run's size or a larger one: a resize up asks for them again."""
+    rank = SIZES.index(run["size"])
+    return {name: entry for name, entry in run["stages"].items() if SIZES.index(entry["size"]) >= rank
+            and (name != "twinned" or valid_twins(entry))}
+
+
+def valid_twins(entry):
+    if "no_twins" in entry:
+        reason = entry["no_twins"]
+        return isinstance(reason, str) and bool(reason.strip()) and not any(key in entry for key in TWIN_REFS)
+    refs = [entry.get(key) for key in TWIN_REFS]
+    if not all(isinstance(ref, str) and ref.strip() for ref in refs):
+        return False
+    return len({ref.strip() for ref in refs}) == len(TWIN_REFS)
+
+
+def twin_instructions(command):
+    return ("Record four distinct references. Include each vendor's independent proposal and its "
+            "critique of the other proposal. "
+            f"Run `{command} {TWIN_FORM}`. When the work has one good answer, "
+            f"run `{command} {NO_TWINS_FORM}`.")
+
+
+def owed(run, kind="build"):
+    stages = counted(run)
+    return [] if "waived" in stages else [s for s in KINDS[kind](NEEDS[run["size"]]) if s not in stages]
+
+
+def vendor_of(text):
+    text = text.lower()
+    if "codex" in text or text.startswith("gpt"):
+        return "codex"
+    if any(name in text for name in ("claude", "opus", "sonnet", "haiku", EXTRA_HEAVY)):
+        return "claude"
+    return None
+
+
+def shell_launches(command, depth=0):
+    """(label, vendor) for each agent a shell command starts: `codex exec|e|review`, a `codex*.sh`
+    wrapper (also as `bash [options] <wrapper>`), `claude -p`."""
+    for words in segments(command):
+        words = unwrap(words)[1]
+        inner = inner_command(words) if words else None
+        if inner is not None:
+            yield from shell_launches(inner, depth + 1) if depth < 3 else ()
+            continue
+        if words and os.path.basename(words[0]) in SHELLS:
+            index = 1
+            while index < len(words) and words[index][:1] in "-+":
+                index += 2 if words[index] in SHELL_VALUE_OPTIONS else 1
+            words = words[index:]
+        name = os.path.basename(words[0]) if words else ""
+        found = [word for word in words[1:] if word in ("exec", "e", "review")]
+        if name == "codex" and found:
+            yield f"codex {found[0]}", "codex"
+        elif name.startswith("codex") and name.endswith(".sh"):
+            yield " ".join(words[:2]), "codex"
+        elif name == "claude" and any(w in ("-p", "--print") or w.startswith("--print=") for w in words[1:]):
+            yield "claude -p", "claude"
+
+
+def launches(tool, tool_input, caller):
+    """(what, kind) for each agent a call starts (KINDS). Scouts, reviewers and verifiers pass."""
+    helper, found = helper_tool(tool), []
+    place = "probe" if tool_input.get("isolation") == "worktree" else "build"
+    if helper == "agent":
+        kind = tool_input.get("subagent_type") or tool_input.get("agent_type") or (
+            "general-purpose" if tool in AGENT_TOOLS else "default")
+        if str(kind).lower() in BUILDERS:
+            found.append((f"starting a helper that writes code ({kind})", place))
+    elif helper == "delegate":
+        target = tool_input.get("target") if isinstance(tool_input.get("target"), dict) else {}
+        names = " ".join(str(target.get(key, "")) for key in ("driverKind", "providerInstanceId", "model"))
+        role = tool_input.get("role")
+        if role == "implementation" or (place == "probe" and role not in ("research", "review")):
+            found.append(("delegating work that writes code", place))
+        if vendor_of(names) not in (None, caller):
+            found.append(("`delegate_task` starts the other vendor", "vendor"))
+    elif tool == "Bash" and isinstance(tool_input.get("command"), str):
+        found += [(f"`{label}` starts the other vendor", "vendor")
+                  for label, vendor in shell_launches(tool_input["command"]) if vendor != caller]
+    return found
+
+
+def edited_paths(tool, tool_input, cwd):
+    if tool in EDIT_TOOLS:
+        path = tool_input.get("file_path") or tool_input.get("notebook_path")
+        return [cwd / os.path.expanduser(path)] if isinstance(path, str) else []
+    command = tool_input.get("command")
+    return [cwd / path for path in PATCH_FILE.findall(command)] \
+        if tool == "apply_patch" and isinstance(command, str) else []
+
+
+def helper_session(event):
+    """A helper: a subagent (the payload names its agent) or a session whose opening prompt was a
+    worker.md brief. The lead's gate covered the work it was given."""
+    if event.get("agent_id"):
+        return True
+    session = lead_name(event.get("session_id"))
+    marker = state_folder("helpers") / session if session else None
+    if marker is None or not marker.is_file():
+        return False
+    try:
+        os.utime(marker)  # A living helper's marker never expires.
+    except OSError:
+        pass
+    return True
+
+
+def lead_name(session):
+    return session if isinstance(session, str) and re.fullmatch(r"[\w.-]{1,128}", session) else None
+
+
+def stage_refusal(what, stack, run, missing):
+    nxt = stack / "skills/next/SKILL.md"
+    if run is None:
+        return (f"AlegreStack stage gate: {what}, and this session has no ticket in progress. Every "
+                f"change goes through next ({nxt}): pick or file its ticket, set its size, then run "
+                f"`alegrestack stage <ticket> intake --size Tiny|Small|Normal|Risky`. A Tiny change "
+                f"can edit right after that.")
+    ticket, steps = run["ticket"], []
+    if "grilled" in missing:
+        steps.append(f"Grill Jorge ({stack / 'skills/grilling/SKILL.md'}), every independent question "
+                     f"at once. Then run `alegrestack stage {ticket} grilled`.")
+    if "twinned" in missing:
+        steps.append(twin_instructions(f"alegrestack stage {ticket} twinned"))
+    if "challenged" in missing:
+        steps.append(f"Get the plan's challenge from the other vendor (the Draft spec row of "
+                     f"{stack / 'skills/alegre-review/SKILL.md'}). Its helpers start in their own "
+                     f"worktree. Then run `alegrestack stage {ticket} challenged`.")
+    return (f"AlegreStack stage gate: {what}, and {ticket} ({run['size']}) has not recorded "
+            f"{' and '.join(missing)} at that size. The order is grilling, then twins, then the "
+            f"challenge, then the build (next, steps 3 and 4 in {nxt}). {' '.join(steps)} "
+            f"If Jorge said go without it, record his words: `alegrestack stage {ticket} waived --by "
+            f"jorge --why \"<what he said>\"`.")
+
+
+def stage_gate(event, tool, tool_input):
+    cwd, session = event_cwd(event), lead_name(event.get("session_id"))
+    command = tool_input.get("command") if tool == "Bash" else None
+    if isinstance(command, str) and re.search(r"\balegrestack\b[^;&|\n]*\bstage\b", command):
+        reply = stage_reply(command, cwd, session, event)
+        if reply:
+            return reply
+    if not session or helper_session(event):
+        return None
+    checks = [(path.resolve(), "build", None) for path in edited_paths(tool, tool_input, cwd)]
+    checks += [(None, kind, what) for what, kind in launches(tool, tool_input, host_vendor(event))]
+    policies, runs = {}, {}
+    for full, kind, what in checks:
+        top = worktree_top(full.parent if full else cwd)
+        if top is None:
+            continue
+        if top not in policies:
+            policies[top] = policy(top, session)
+        prefixes, stack, record, checkout_path = policies[top]
+        if not prefixes:
+            continue
+        if full is not None:
+            relative = (checkout_path / full.relative_to(top)).as_posix()
+            if EXEMPT.search(relative) or not any(
+                    relative == prefix or relative.startswith(prefix + "/") for prefix in prefixes):
+                continue
+            what = f"{relative} is the project's source (`Gate paths` in its ALEGRESTACK.md)"
+        if record not in runs:
+            runs[record] = load_run(record)
+        run, problem = runs[record]
+        if problem:
+            return (f"AlegreStack stage gate: {what}, and the stage record cannot be used: {problem}. "
+                    f"Record the intake again to replace it: `alegrestack stage <ticket> intake --size "
+                    f"<size>`.")
+        if run is None and kind == "vendor":
+            continue  # A consult outside next: this session has no ticket in progress.
+        missing = owed(run, kind) if run else ["intake"]
+        if missing:
+            return stage_refusal(what, stack, run, missing)
+    return None
+
+
+def host_vendor(event):
+    """Codex's payload carries `turn_id`; Claude Code's does not."""
+    return "codex" if "turn_id" in event else "claude"
+
+
+def stage_summary(run):
+    if run is None:
+        return "No ticket in progress for this session: source edits wait for `intake`."
+    missing, stages = owed(run), counted(run)
+    tail = f"source edits wait for {' and '.join(missing)}." if missing else "source edits are open."
+    return f"{run['ticket']} ({run['size']}): {', '.join(stages)} recorded; {tail}"
+
+
+def stage_reply(command, cwd, session, event):
+    """The hook records `alegrestack stage ...` itself, under the session id it gates by, and
+    answers with the result in place of the command. None lets the command run: the project
+    does not gate, and the command says so."""
+    pieces = [unwrap(words) for words in segments(command)]
+    mine = [words for _, words, _ in pieces if len(words) > 1 and words[1] == "stage"
+            and os.path.basename(words[0]) == "alegrestack"]
+    if not mine:
+        return None
+    if not cwd.is_dir():
+        return ("AlegreStack stage: this session's folder no longer exists (a removed worktree?). "
+                "Change to the project's checkout in a command of its own, then run the stage again; "
+                "record `done` before removing a ticket's worktree next time.")
+    top = worktree_top(cwd)
+    if top is None:
+        return None
+    prefixes, _, record, _ = policy(top, session)
+    if not prefixes:
+        return None
+    if len(pieces) > 1 or pieces[0][0] or pieces[0][2]:
+        return ("AlegreStack stage: run `alegrestack stage ...` on its own, with no `cd`, runner or "
+                "variable around it, from the project's checkout or the ticket's worktree.")
+    if event.get("agent_id"):
+        return "AlegreStack stage: only the lead session records stages; a helper reports to it."
+    if record is None:
+        return ("AlegreStack stage: this host gives the hook no session id, so the gate cannot follow "
+                "this session; its edits are not gated.")
+    args = mine[0][2:]
+    if not args:  # A status read takes no lock.
+        run, problem = load_run(record)
+        return (f"AlegreStack stage: {problem}. Record the intake again to replace it." if problem else
+                f"AlegreStack recorded so far (this is the answer, not a refusal): {stage_summary(run)}")
+    record.parent.mkdir(parents=True, exist_ok=True)
+    with open(record.parent.parent / "lock", "a") as lock:
+        deadline = time.monotonic() + 2
+        while True:  # Read, check and write one stage at a time; never wait on a stalled writer.
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() > deadline:
+                    return "AlegreStack stage: another session is recording a stage here; try again."
+                time.sleep(0.05)
+        return record_stage(args, record, *load_run(record))
+
+
+def parse_stage_options(args, names):
+    flags = {f"--{name.replace('_', '-')}": name for name in names}
+    if len(args) % 2 or any(flag not in flags for flag in args[::2]):
+        return None
+    if names == TWIN_OPTIONS and any(value.strip() in flags for value in args[1::2]):
+        return None
+    return {flags[flag]: value.strip() for flag, value in zip(args[::2], args[1::2])}
+
+
+def record_stage(args, record, run, problem):
+    ticket, stage = (args + ["", ""])[:2]
+    names = TWIN_OPTIONS if stage == "twinned" else ("size", "by", "why")
+    options = parse_stage_options(args[2:], names)
+    size = (options or {}).get("size", "").capitalize()
+    stages = counted(run) if run else {}
+    error = None
+    if not TICKET.fullmatch(ticket) or stage not in STAGES or (options is None and stage != "twinned"):
+        error = ("usage: alegrestack stage [<ticket> intake --size Tiny|Small|Normal|Risky | <ticket> "
+                 f"grilled|challenged|done | <ticket> twinned {TWIN_FORM} | "
+                 f"<ticket> twinned {NO_TWINS_FORM} | <ticket> waived "
+                 "--by <name> --why <text>]")
+    elif stage == "intake" and size not in SIZES:
+        error = "intake needs --size Tiny, Small, Normal or Risky (next, \"Size\")."
+    elif stage != "intake" and problem:
+        error = f"{problem}. Record the intake again to replace it."
+    elif stage != "intake" and (run is None or run["ticket"] != ticket):
+        error = (f"{ticket} is not this session's ticket in progress; record it first: "
+                 f"`alegrestack stage {ticket} intake --size <size>`.")
+    elif stage in ("twinned", "challenged") and not {"grilled", "waived"} & set(stages):
+        error = f"The grilling comes first: `alegrestack stage {ticket} grilled`."
+    elif stage == "twinned" and not valid_twins(options or {}):
+        error = twin_instructions(f"alegrestack stage {ticket} twinned")
+    elif stage == "challenged" and run["size"] == "Risky" and not {"twinned", "waived"} & set(stages):
+        error = ("A Risky design runs as twins before the challenge. "
+                 + twin_instructions(f"alegrestack stage {ticket} twinned"))
+    elif stage == "waived" and not (options.get("by") and options.get("why")):
+        error = "A waiver records who said go and their words: --by <name> --why \"<text>\"."
+    if error:
+        return f"AlegreStack stage: {error}"
+    if stage == "done":
+        record.unlink()
+        return f"AlegreStack recorded it: {ticket} is closed for this session; a reopen starts fresh."
+    note = ""
+    if stage == "intake" and (run is None or run["ticket"] != ticket):
+        if run or problem:
+            note = (f"{run['ticket'] if run else 'An unreadable record'} was in progress for this "
+                    f"session; {ticket} replaces it (its ticket keeps the history). ")
+        run = {"ticket": ticket, "stages": {}}
+    run["size"] = size if stage == "intake" else run["size"]
+    entry = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "size": run["size"]}
+    if stage == "waived":
+        entry.update(by=options["by"], why=options["why"])
+    if stage == "twinned":
+        entry.update(options)
+    run["stages"][stage] = entry
+    handle, temporary = tempfile.mkstemp(dir=record.parent, prefix=".run-", suffix=".tmp")
+    with os.fdopen(handle, "w") as stream:
+        stream.write(json.dumps(run, indent=1) + "\n")
+    os.replace(temporary, record)
+    return f"AlegreStack recorded it (this is the result, not a refusal): {note}{stage_summary(run)}"
+
+
+def stage_command(args):
+    """`alegrestack stage` as a plain command: the hook answers it in a gated project, so reaching
+    here there means the hook did not see it."""
+    try:
+        top = worktree_top(Path.cwd().resolve())
+    except OSError:
+        top = None
+    if top is None or not policy(top, None)[0]:
+        print("This project does not gate source edits (no `Gate paths` line in its ALEGRESTACK.md), "
+              "so there is nothing to record.")
+        return 0
+    print("alegrestack stage: the AlegreStack hook records stages, and it did not see this command. "
+          "Run it as a command of its own in a session whose hooks are current "
+          "(`alegrestack hooks status`, then `alegrestack hooks install`).", file=sys.stderr)
+    return 1
+
+
+def twins_command(args):
+    options = parse_stage_options(args, TWIN_OPTIONS)
+    if not valid_twins(options or {}):
+        print(twin_instructions("alegrestack twins"), file=sys.stderr)
+        return 2
+    print("Accepted the reason to skip twins." if "no_twins" in options else "Found four distinct twin references.")
+    return 0
+
+
+def pre_guard(event):
+    tool_input = event.get("tool_input")
+    if not isinstance(tool_input, dict):
+        return
+    tool = event.get("tool_name")
+    reason = None
+    if helper_tool(tool):
+        reason = bad_agent(tool, tool_input, event)
+    elif tool == "Bash" and isinstance(tool_input.get("command"), str):
+        reason = (hookless_push(tool_input["command"]) or long_sleep(tool_input["command"])
+                  or codex_session_cost(event, tool_input["command"]))
+    reason = reason or stage_gate(event, tool, tool_input)
+    if reason:
+        deny(reason)
+    elif helper_tool(tool) and "astra" in (helper_model(tool_input) or "").lower():
+        use_astra_grant(event)
+
+
+COMMANDS = {"session-start": session_start, "subagent-start": subagent_start, "user-prompt": user_prompt,
+            "pre-merge": pre_merge, "pre-guard": pre_guard}
+
+
+def main():
+    if sys.argv[1:2] == ["stage"]:
+        return stage_command(sys.argv[2:])
+    if sys.argv[1:2] == ["twins"]:
+        return twins_command(sys.argv[2:])
+    if sys.argv[1:2] == ["cost"]:
+        return cost_command(sys.argv[2:])
+    name = sys.argv[1] if len(sys.argv) == 2 else ""
+    if name not in COMMANDS:
+        print(f"usage: {Path(sys.argv[0]).name} {'|'.join(COMMANDS)}", file=sys.stderr)
+        return 0
+    event = read_event()
+    try:
+        COMMANDS[name](event)
+    except Exception as error:  # A hook failure must never stop a session.
+        if name == "pre-guard":
+            warn(f"AlegreStack's pre-guard check failed ({error}); this call was not checked.")
+            return 0
+        try:
+            merging = name == "pre-merge" and gated(event)
+        except Exception:
+            merging = name == "pre-merge"
+        if merging:
+            deny(f"AlegreStack's merge check failed: {error}")
+        else:
+            print(f"alegrestack-hook {name}: {error}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,30 @@
+name: Check shared workflow
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check routes and documentation
+        run: python3 checks/workflow.py
+      - name: Install and restore in a disposable repository
+        run: sh checks/install.sh
+      - name: Exercise portable helpers and the phone adapter with fixtures
+        run: |
+          python3 -m unittest discover -s checks
+          python3 -m unittest discover -s skills/alegre-verify/tests
+          python3 -m unittest discover -s skills/alegre-phone/tests
+      - name: Check motion analysis on synthetic frames
+        run: |
+          python3 -m venv "$RUNNER_TEMP/motion"
+          "$RUNNER_TEMP/motion/bin/python" -m pip install 'Pillow>=10,<13' 'numpy>=1.26,<3'
+          "$RUNNER_TEMP/motion/bin/python" checks/motion.py
