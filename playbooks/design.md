@@ -20,7 +20,7 @@ A step outside the size is not a skip. A Change rests on a look Jorge already pi
 | --- | --- | --- | --- |
 | 1. Brief | Say who it is for, the moment they open it, the decision they make, the costly mistake and what must survive an interruption. | `$ALEGRESTACK/skills/design-direction/SKILL.md`, its intake | Corrects it |
 | 2. Facts | Measure what the real data supports, gaps included, before a field leads a screen. | `$ALEGRESTACK/skills/design-direction/references/coverage.md` | Nothing |
-| 3. Flow | Map every screen from the reason someone opens the product to the job done, empty and error states included. Offer two ways to organize it. | `$ALEGRESTACK/skills/design-direction/references/structure.md` | Picks |
+| 3. Flow | Map every screen from the reason someone opens the product to the job done, empty and error states included. For every label, state and alert, write the data behind it, how often it occurs in the real data and what happens when it is missing or wrong. One with no source is invented: measure it or take it out. Offer two ways to organize it. | `$ALEGRESTACK/skills/design-direction/references/structure.md` | Picks |
 | 4. References | Study one whole flow from a good product, one from outside software and one counterexample. Save the link, what to borrow and where it breaks. | `$ALEGRESTACK/skills/design-direction/references/art.md` and its offline library | Points at what he likes |
 | 5. Looks | Draw two or three looks that differ in composition, type and color, on the same screen with the same content. For a New design, an Opus and a Sol helper each draw at least one on their own (`$ALEGRESTACK/skills/second-opinion/SKILL.md`). | `$ALEGRESTACK/skills/design-direction/references/art.md` | Picks |
 | 6. Prototype | Build the chosen look with real-length content, touch, motion, interruption and undo, in each language the product ships. | `$ALEGRESTACK/playbooks/prototype.md`, `$ALEGRESTACK/skills/design-direction/references/feel.md` and rows of `$ALEGRESTACK/skills/design-direction/references/craft.tsv` | Tries it on his device |
@@ -32,6 +32,7 @@ A step outside the size is not a skip. A Change rests on a look Jorge already pi
 
 - The ticket holds one line per step of the size: done and where the evidence is, or skipped and why.
 - Every design you show Jorge says which step it is and which steps were skipped. A skip he did not ask for is a gap to close, not a note.
+- A design explains itself (Jorge, 2026-12-22: "explain a little bit the why behind … the choice we're making"). Beside it, for each part that matters: the use case, why this choice, how the product would know it, and what it cannot know. Example content shows only what the real data can produce.
 - Show one thing at a time, with one task to try and what to look at. Look at it yourself first, at his screen's size, in light and dark.
 - He tries a prototype as a page in his device's browser. Serve only invented data on the local network, and give him the address. Small stills can go in the chat.
 - Go back to the earliest step that changed. A new flow means new looks. "It looks generic" means steps 4 and 5 again, not a new accent color.
