@@ -6,7 +6,7 @@ To write or change a skill, a principle, a playbook or START.md, follow [authori
 
 Agents change this repository themselves, without asking (Jorge, 2026-11-20): commit, push, and tell Jorge in one line what changed and why. Ask first only for a standing requirement he has not asked for.
 
-Before pushing, run every check: `python3 -m unittest discover -s checks`, `python3 checks/workflow.py`, `sh checks/install.sh` and `python3 checks/public.py --commits origin/main..HEAD`.
+Before pushing, run every check: `python3 -m unittest discover -s checks`, `python3 checks/workflow.py`, `sh checks/install.sh`, `python3 checks/design.py` (with `PLAYWRIGHT_ROOT` set after a change to a design script) and `python3 checks/public.py --commits origin/main..HEAD`.
 
 ## This repository is public
 

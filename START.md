@@ -18,6 +18,7 @@ When a moment comes, its file is read in full, not recalled. The reply names eac
 | Any question to Jorge | `$ALEGRESTACK/skills/grilling/SKILL.md`, every independent question at once |
 | A term worth keeping | the domain language, where the project's `ALEGRESTACK.md` says |
 | A design across a function, module or service boundary | `$ALEGRESTACK/skills/architect/SKILL.md`, data shape first |
+| A change in what people see or do | `$ALEGRESTACK/playbooks/design.md`; its step list goes with every design shown |
 | A fork that a run can settle | `$ALEGRESTACK/playbooks/prototype.md`, instead of a question |
 | A bug | `$ALEGRESTACK/skills/diagnosing-bugs/SKILL.md` |
 | A change to callers, contracts, stored data or sync | `$ALEGRESTACK/skills/blast-radius/SKILL.md` |
@@ -88,7 +89,7 @@ Reversible work needs no question. Work Jorge sends off runs to the end without 
 
 ## Two vendors (Jorge, 2026-12-06)
 
-"Agents from different providers working together ultimately lead to the best results." The other vendor is the provider that does not lead the session: Codex for a Claude lead, Claude for a Codex lead. The route: `$ALEGRESTACK/skills/second-opinion/SKILL.md`.
+The other vendor is the provider that does not lead the session: Codex for a Claude lead, Claude for a Codex lead. The route: `$ALEGRESTACK/skills/second-opinion/SKILL.md`.
 
 - Every independent reader comes from the other vendor: the plan challenge, the code review, the verification reader, a judge. A same-vendor reader is the fallback only when the other is down, and the record says so.
 - Work with more than one good answer needs twins: an Opus helper and a Sol helper get the same brief independently. Each reviews the other’s answer before the lead compares them. Use this for research, designs, spec drafts and stalled diagnoses.
@@ -103,7 +104,7 @@ Every message follows `$ALEGRESTACK/skills/alegre-communication/SKILL.md`. The p
 
 ## The host and the machine
 
-- Jorge works mostly in T3 Code, with Claude and Codex sessions side by side; plain Claude Code or Codex is the exception. How each step maps to T3's tools, and what each program lacks there: `$ALEGRESTACK/skills/next/references/t3.md`.
+- Jorge works mostly in T3 Code, with Claude and Codex sessions side by side. How each step maps to T3's tools, and what each program lacks there: `$ALEGRESTACK/skills/next/references/t3.md`.
 - The task list is the host's task or plan tool. Where the host has none (Claude in T3), it is `checklist.md` in the session's scratchpad folder, which the session's instructions name; reread it after a compaction, and rebuild it from the ticket if it is gone.
 - Long commands, stalls and waits: `$ALEGRESTACK/skills/next/SKILL.md`, "Long-running commands and stalls".
 - Test suites start in parallel and use the machine. Device checks use one simulator or emulator at a time, shut down when done. An agent that makes no progress is stopped.

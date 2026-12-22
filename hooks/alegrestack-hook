@@ -203,9 +203,10 @@ def session_start(event):
 INTAKE = ("AlegreStack intake, the first message of this session. If it asks for any change (code, docs, "
           "configuration, a bug to reproduce, a build, a fix), read {next} now and do its steps 1 and 2 before "
           "other work: name the product, find or create the ticket, and write next's steps as the session's "
-          "checklist. A read-only question needs none of this. Any request: name the session now, two or three "
+          "checklist.{design} A read-only question needs none of this. Any request: name the session now, two or three "
           "plain words, by a tool call (START.md, \"Talking to Jorge\"). Readers and judges come from the other "
           "vendor. Designs use independent Opus and Sol helpers, then each reviews the other: {start}, \"Two vendors\".\n")
+DESIGN = (" If it changes what people see or do, also follow {playbook} and show its step list with every design.")
 ONBOARD = ("AlegreStack is not set up in {folder} (no ALEGRESTACK.md). Jorge, 2026-12-14: every new project of "
            "his starts on the stack, sized to it. If this session will change this project or a machine it runs "
            "on, set it up first with "
@@ -276,7 +277,9 @@ def user_prompt(event):
     stack = stack_for(project)
     if stack is None or not first_prompt(session):  # The first prompt in an enrolled project.
         return
-    sys.stdout.write(INTAKE.format(next=stack / "skills/next/SKILL.md", start=stack / "START.md"))
+    playbook = stack / "playbooks/design.md"
+    design = DESIGN.format(playbook=playbook) if playbook.is_file() else ""
+    sys.stdout.write(INTAKE.format(next=stack / "skills/next/SKILL.md", start=stack / "START.md", design=design))
 
 
 def unenrolled_project(cwd):

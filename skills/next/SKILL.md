@@ -52,6 +52,7 @@ Read `$ALEGRESTACK/skills/alegre-build/SKILL.md` now ([build](../alegre-build/SK
 3. Unless the change is Tiny (the size table below), run Ponytail in plan mode (`$ALEGRESTACK/skills/ponytail/SKILL.md`) in a fresh agent, first on the request and again on the draft spec.
 4. Match the task to a playbook (`$ALEGRESTACK/playbooks/README.md`). Copy its steps into the task list. If no playbook fits, or the work is large or cross-cutting, use `$ALEGRESTACK/skills/figure-it-out/SKILL.md`.
 5. Load the skill for each moment that applies:
+   - A change in what people see or do: `$ALEGRESTACK/playbooks/design.md`. Copy its steps into the task list and its step list onto the ticket.
    - A design across a function or module boundary: `$ALEGRESTACK/skills/architect/SKILL.md`.
    - A change that touches callers, contracts, stored data or sync: `$ALEGRESTACK/skills/blast-radius/SKILL.md`.
    - A bug: `$ALEGRESTACK/skills/diagnosing-bugs/SKILL.md`.
@@ -75,14 +76,14 @@ Set the size twice, without asking: at the plan, from the ticket and the code (w
 | Design challenge | none | none | only when expensive to unwind | interrogate |
 | Arena | only when Jorge asks | only when Jorge asks | only when Jorge asks | when the code admits several valid shapes, or Jorge asks |
 | Code review | as alegre-review says | as alegre-review says | as alegre-review says | plus a second reader per named risk |
-| Other vendor (START.md, "Two vendors") | the code reviewer | the code reviewer | the code reviewer; twins for research or a design | twins for the design, the challenge, the code reviewer, a reader per named risk |
+| Other vendor (START.md, "Two vendors") | the code reviewer | the code reviewer | the code reviewer; twins for research or a design (for what people see, a New one in `$ALEGRESTACK/playbooks/design.md`) | twins for the design, the challenge, the code reviewer, a reader per named risk |
 | Verify | the focused tests, and the screen if one changed | as the spec says | as the spec says | as the spec says, on every surface, edge cases walked |
 
 Whether a size needs Jorge's go is the project's spec-approval rule.
 
 ## 4. Build
 
-Read `$ALEGRESTACK/skills/alegre-build/SKILL.md` again for its Build part and work through the rest of its checklist. Where the project gates, source edits start once `alegrestack stage` says they are open, in the checkout or the ticket's worktree alike. Work in the ticket's own worktree. When the change has screens, check the first one or two against the spec's reference and the properties it names (alegre-verify's self-check; a throwaway prototype skips it) and show them to Jorge as soon as they pass, and ask what he thinks before you build the rest. In autonomous mode, leave them ready to see and say so. Run `$ALEGRESTACK/skills/no-comments/SKILL.md` on the change before review.
+For a change in what people see or do, finish the design playbook's steps before Build first. Read `$ALEGRESTACK/skills/alegre-build/SKILL.md` again for its Build part and work through the rest of its checklist. Where the project gates, source edits start once `alegrestack stage` says they are open, in the checkout or the ticket's worktree alike. Work in the ticket's own worktree. When the change has screens, check the first one or two against the spec's reference and the properties it names (alegre-verify's self-check; a throwaway prototype skips it) and show them to Jorge as soon as they pass, and ask what he thinks before you build the rest. In autonomous mode, leave them ready to see and say so. Run `$ALEGRESTACK/skills/no-comments/SKILL.md` on the change before review.
 
 ## 5. Verify
 

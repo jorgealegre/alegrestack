@@ -5,7 +5,7 @@ description: Design and implement a feature, bug fix or refactor in an enrolled 
 
 # Build: design it in the spec, prove it in the code
 
-For a visible change, use the shared `design-direction` skill when installed. Read the project’s decisions and capture the affected journey before editing. Preserve the starting point for comparison. A new surface can start from a working sketch.
+For a visible change, follow `$ALEGRESTACK/playbooks/design.md`; its steps go into the task list. Read the project’s decisions and capture the affected journey before editing. Preserve the starting point for comparison. A new surface can start from a working sketch.
 
 Before you plan or write code:
 
@@ -42,6 +42,8 @@ Before you plan or write code:
 
 ## Build: the code
 
+For a change in what people see or do, read the step list on the ticket first (`$ALEGRESTACK/playbooks/design.md`). Production code waits until every step before Build is done or skipped with a reason, and Jorge's pick is recorded.
+
 1. Work in the ticket's own worktree, made with the project's worktree helper. Never switch the main checkout or another session's checkout. Preserve uncommitted work that you did not write.
 2. Start at a real entry point. Build the smallest vertical slice that reaches a visible result. Reuse the project's state owner and error conventions. Put each decision where the facts are known. Validate unfamiliar input at the boundary and keep normal reads simple.
 3. Build a standard flow (sign-in, password reset, sessions, tokens, OAuth, webhooks) the way the industry does: a maintained library and the provider's documented pattern, checked against the OWASP Cheat Sheets. Write no security code by hand, and invent no scheme. Keep secrets out of the repository, logs, evidence, tickets and PR text. Log nothing sensitive: no secret, token, password or personal data.
@@ -61,6 +63,7 @@ For package updates, slow type checking and per-edit checks, use the [toolchain 
 - [ ] Project skills for the changed area loaded at plan time; official docs for the exact versions read and cited.
 - [ ] Ponytail plan mode run in a fresh agent on the request and the draft spec, unless the change is Tiny.
 - [ ] Playbook matched and its steps in the task list.
+- [ ] For a change in what people see or do: the design step list is complete up to Build, with Jorge's pick, before production code.
 - [ ] Architect run for a design across a boundary; blast-radius run for callers, contracts, stored data or sync; diagnosing-bugs run for a bug.
 - [ ] Spec on the ticket: What, Approach, Done when, Verify, Not here, Risks, Telemetry, Product calls; no silent product call.
 - [ ] Ticket worktree in use; main checkout untouched.

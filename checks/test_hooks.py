@@ -213,7 +213,7 @@ class ProjectDetection(Folder):
         git(self.tmp, "clone", "-q", "--no-checkout", str(stack), str(module))
         git(module, "checkout", "-q", "--detach", pinned)
         hook = lambda: subprocess.run([str(stack / "hooks/alegrestack-hook"), "session-start"], cwd=project,
-                                      capture_output=True, text=True, env=self.env, timeout=60, check=True).stdout
+                                      stdin=subprocess.DEVNULL, capture_output=True, text=True, env=self.env, timeout=60, check=True).stdout
         output = hook()
         self.assertIn("pin is 2 commits behind the published stack", output)
         self.assertIn("alegrestack propagate", output)
@@ -232,6 +232,7 @@ class ProjectDetection(Folder):
         self.assertIn("AlegreStack intake", first)
         self.assertIn(str(ROOT / "skills/next/SKILL.md"), first)
         self.assertIn("name the session now", first)
+        self.assertIn(f"also follow {ROOT / 'playbooks/design.md'}", first)
         self.assertEqual(self.run_hook("user-prompt", project, event("and the footer")), "")
         helper = event(f"Read {ROOT}/worker.md before anything else. Review X.", "s2")
         self.assertEqual(self.run_hook("user-prompt", project, helper), "")

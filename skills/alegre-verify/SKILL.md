@@ -7,7 +7,7 @@ description: Prove changed behavior by running the project and observing the res
 
 Read `ALEGRESTACK.md` in the consuming Git root and the verification runbook it names first. Use its supported targets, its battery command, its fixtures, and any local verification skill for the affected surface. If the project has no runnable path, use [alegre-onboard](../alegre-onboard/SKILL.md) for setup within the task's scope. Verify against the real artifact, not a proxy or "it compiles" (`$ALEGRESTACK/principles/prove-it-works.md`).
 
-For a visible change, use the shared `design-review` skill when installed. Compare the same task under matching conditions, including interruption and return where relevant. Preserve the evidence, unresolved tradeoffs and explicit owner decisions in the project’s permitted record.
+For a visible change, run `$ALEGRESTACK/skills/design-review/SKILL.md`. Compare the same task under matching conditions, including interruption and return where relevant. Preserve the evidence, unresolved tradeoffs and explicit owner decisions in the project’s permitted record.
 
 ## Steps
 

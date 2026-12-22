@@ -10,6 +10,7 @@ Each task matches one playbook in this folder. Its steps go into the task list b
 - `trace-forensics`: a capture already exists to read.
 - `feature`: new behavior.
 - `refactoring`: new structure, same behavior.
+- `design`: what people see or do is new, redesigned or changed.
 - `prototype`: a throwaway build to pick a design.
 - `visual-parity`: a migration that must match pixels.
 - `authoring-a-skill`: a skill or rule is written or changed.

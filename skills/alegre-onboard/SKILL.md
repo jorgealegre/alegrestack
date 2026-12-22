@@ -5,7 +5,7 @@ description: Set up a codebase for agent-driven development and verification; us
 
 # Onboard a project
 
-For a user-facing surface, identify the maintained design source and one safe journey in the project settings. Point to the existing authority. When installed, use the shared `design-direction` intake on the first visual task.
+For a user-facing surface, identify the maintained design source and one safe journey in the project settings. Point to the existing authority. The first visual task runs the intake of `$ALEGRESTACK/skills/design-direction/SKILL.md`.
 
 Size the setup to the project. A small project, such as a site for a friend's shop or a script for one person, gets the settings file, its tracker (the one it has; with none, Linear, or a markdown file in the repository when it has no Linear team), one verification path for its real surface, and the review route. Steps 3 and 4 below then cover only that one path; the rest waits until the project needs it. A product gets the whole list.
 

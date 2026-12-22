@@ -1,6 +1,6 @@
 # AlegreStack
 
-Jorge's shared agent workflow for every project, for every agent program that reads it. It adopts Lauren Tan's PStack almost whole, under PStack's own names, plus Matt Pocock's grilling and bug diagnosis and the Ponytail and Thermo-Nuclear review lenses (all MIT, texts in `LICENSES/`). The stack itself is MIT too ([LICENSE](LICENSE)). Each project supplies its own facts (tracker, commands, devices, evidence, delivery) in its `ALEGRESTACK.md`.
+Jorge's shared agent workflow for every project, for every agent program that reads it. It adopts Lauren Tan's PStack almost whole, under PStack's own names, plus Matt Pocock's grilling and bug diagnosis and the Ponytail and Thermo-Nuclear review lenses (all MIT, texts in `LICENSES/`). The design skills add ten outside sources under MIT, Apache 2.0 and CC BY 4.0, credited in [the source notes](UPSTREAM.md#design-sources). The stack itself is MIT too ([LICENSE](LICENSE)). Each project supplies its own facts (tracker, commands, devices, evidence, delivery) in its `ALEGRESTACK.md`.
 
 ## What is in it
 
@@ -9,6 +9,7 @@ Jorge's shared agent workflow for every project, for every agent program that re
 | [START.md](START.md) | The always-loaded entry point: which file to read at which moment, the playbook and principle indexes, autonomy, subagents and how to talk to Jorge. Kept under 9,000 characters. |
 | [worker.md](worker.md) | The brief every subagent reads first. |
 | `skills/` | Nine stage skills that load on their own ([next](skills/next/SKILL.md), [alegre-build](skills/alegre-build/SKILL.md), [alegre-verify](skills/alegre-verify/SKILL.md), [alegre-review](skills/alegre-review/SKILL.md), [alegre-deliver](skills/alegre-deliver/SKILL.md), [alegre-onboard](skills/alegre-onboard/SKILL.md), [alegre-linear](skills/alegre-linear/SKILL.md), [alegre-phone](skills/alegre-phone/SKILL.md), [alegre-communication](skills/alegre-communication/SKILL.md)), plus the adopted skills under their upstream names. Adopted skills set `disable-model-invocation`: START.md reaches them by path, or Jorge types the name. |
+| `skills/design-direction`, `skills/design-review` | The design skills: choosing a direction, then checking the result. [The design playbook](playbooks/design.md) puts them in order. They load on their own for visual work. |
 | `principles/` | PStack's 24 principles, each read in full when START.md's index says it applies. |
 | `playbooks/` | PStack's playbooks, one per kind of task; their steps go into the task list. |
 | `hooks/` | The session hooks and their installer, one set for every agent program. |

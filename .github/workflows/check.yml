@@ -23,6 +23,8 @@ jobs:
           python3 -m unittest discover -s checks
           python3 -m unittest discover -s skills/alegre-verify/tests
           python3 -m unittest discover -s skills/alegre-phone/tests
+      - name: Test the design tools that need no browser
+        run: python3 checks/design.py
       - name: Check motion analysis on synthetic frames
         run: |
           python3 -m venv "$RUNNER_TEMP/motion"
