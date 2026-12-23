@@ -2,6 +2,8 @@
 
 Use when: what people see or do is new, redesigned or changed: a screen, a flow, a site, a chart, an interaction.
 
+What it does comes first, then how it looks and works, then the build (Jorge, 2026-12-22: "first we've got to think about features and functionality, then we've got to think about design to achieve those features and then we can do execution"). Steps 1 and 2 settle what it does. Steps 3 to 7 design it. Steps 8 and 9 build and learn.
+
 You own the process, and Jorge owns the picks. The steps run in order, because a skipped early step shows up later as a screen that looks like any other. Copy the steps for the size into your task list.
 
 ## Size
@@ -18,7 +20,7 @@ A step outside the size is not a skip. A Change rests on a look Jorge already pi
 
 | Step | Do | How | Jorge |
 | --- | --- | --- | --- |
-| 1. Brief | Say who it is for, the moment they open it, the decision they make, the costly mistake and what must survive an interruption. | `$ALEGRESTACK/skills/design-direction/SKILL.md`, its intake | Corrects it |
+| 1. Requirements | Say who it is for, the moment they open it, the decision they make, the costly mistake and what must survive an interruption. Then list the features. For each one: what the person gets done, what starts it, what the product does, what it knows and from where, what happens when that is missing or changes, and what is left out. Ask Jorge every open product question. | `$ALEGRESTACK/skills/grilling/SKILL.md`, with the intake in `$ALEGRESTACK/skills/design-direction/SKILL.md` | Answers, then confirms the list |
 | 2. Facts | Measure what the real data supports, gaps included, before a field leads a screen. | `$ALEGRESTACK/skills/design-direction/references/coverage.md` | Nothing |
 | 3. Flow | Map every screen from the reason someone opens the product to the job done, empty and error states included. For every label, state and alert, write the data behind it, how often it occurs in the real data and what happens when it is missing or wrong. One with no source is invented: measure it or take it out. Offer two ways to organize it. | `$ALEGRESTACK/skills/design-direction/references/structure.md` | Picks |
 | 4. References | Study one whole flow from a good product, one from outside software and one counterexample. Save the link, what to borrow and where it breaks. | `$ALEGRESTACK/skills/design-direction/references/art.md` and its offline library | Points at what he likes |
@@ -30,6 +32,8 @@ A step outside the size is not a skip. A Change rests on a look Jorge already pi
 
 ## Keep it visible
 
+- No screen, flow or prototype of a feature before Jorge confirms the requirements. Every part of a design serves a confirmed feature. When a design needs behavior that is not on the list, stop and go back to step 1 with a question. Do not introduce it inside a mockup.
+- Facts can send you back too. When step 2 shows the product cannot know something a feature needs, change the feature with Jorge before drawing it.
 - The ticket holds one line per step of the size: done and where the evidence is, or skipped and why.
 - Every design you show Jorge says which step it is and which steps were skipped. A skip he did not ask for is a gap to close, not a note.
 - A design explains itself (Jorge, 2026-12-22: "explain a little bit the why behind … the choice we're making"). Beside it, for each part that matters: the use case, why this choice, how the product would know it, and what it cannot know. Example content shows only what the real data can produce.
