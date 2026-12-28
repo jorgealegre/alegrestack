@@ -44,7 +44,7 @@ class LibraryTests(unittest.TestCase):
 
     def test_query_and_read(self):
         hit = self.run_cli('find', '--book', 'emil', 'interrupt')
-        self.assertIn('emil/skills/interrupt-ui/', hit)
+        self.assertIn('emil/skills/improve-animations/INTERRUPT.md', hit)
         text = self.run_cli('read', 'pro-max/src/ui-ux-pro-max/data/charts.csv', '--lines', '1')
         self.assertEqual(len(text.splitlines()), 2)
         self.assertIn('When NOT to Use', text)

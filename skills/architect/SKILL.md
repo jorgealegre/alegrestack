@@ -10,7 +10,7 @@ Use this before code that crosses a function boundary, and at spec time for any 
 
 0. Write down the user outcome, the real constraint, the simplest design worth trying, and what would disprove it.
 1. Trace every system the change touches. Follow one real call from its entry point to the owner of the result. Name the writers, the stored values and the other readers of what will change. Background jobs, older saved data and other apps that read the same contract are callers too.
-2. Sketch two different shapes. For each shape, write the types and the actual signatures, the module boundaries, the legal state transitions and the component that owns each write. Say which state it owns, who writes it, who reads it, and what would disappear. Two shapes is the default. One shape is not a choice.
+2. Sketch two different shapes. For each shape, write the types and the actual signatures (a generic noun that means two things in one context is qualified by the concept that owns it), the module boundaries, the legal state transitions and the component that owns each write. Say which state it owns, who writes it, who reads it, and what would disappear. Two shapes is the default. One shape is not a choice.
 3. Try each interface at a real call site. Write the caller code that would use it. If the caller code is awkward, the shape is wrong.
 4. Pick the shape that passes these three tests:
    - Each piece of state has one owner.

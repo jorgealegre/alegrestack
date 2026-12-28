@@ -6,7 +6,7 @@ The [offline library](upstream.zip) contains unmodified upstream text and data, 
 python3 scripts/library.py list
 python3 scripts/library.py list emil
 python3 scripts/library.py find --book emil interrupt
-python3 scripts/library.py read emil/skills/interrupt-ui/SKILL.md --start 12 --lines 22
+python3 scripts/library.py read emil/skills/improve-animations/INTERRUPT.md --start 21 --lines 11
 python3 scripts/library.py read pro-max/src/ui-ux-pro-max/data/charts.csv --lines 4
 ```
 
@@ -17,7 +17,7 @@ Read a narrow section when a local guide leaves an actual question open. Cite th
 | A fresh page could belong to any brand | frontend | Run one different fictional brief against the same proposed art direction. Identify the interchangeable choice. |
 | Is a complex screen for reading or operating? | impeccable | Compare mode-read and mode-operate, then component-review or audit.native. Check actual text, focus, bidi and recovery. |
 | A workspace needs a stronger identity | taste | Start with the workspace or type subskill. Compare the weakest layout at quarter size with a peer. Verify at full size too. |
-| A motion feels wrong | emil | interrupt-ui, break-ui, gestures, remove-animations. Check behavior without transitions before changing the curve. |
+| A motion feels wrong | emil | improve-animations (its INTERRUPT and REMOVE guides), break-ui, gestures. Check behavior without transitions before changing the curve. |
 | A metric is prominent | pro-max | Inspect the charts CSV for the relevant question, disqualifiers and accessible alternatives. Check fields, units and keyboard equivalence yourself. |
 | Existing product looks generic | unslop | Use the lightest appropriate path. Set actual copy first. Recheck structure without effects. |
 | A transition flashes | charles | Inspect the polish storyboard. Mark the instant clipping, focus or stacking changes, then verify those states. |

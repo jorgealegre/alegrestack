@@ -1,6 +1,6 @@
 # PStack coverage
 
-This table maps every upstream item the stack adopted to the stack file that now holds it and a literal phrase copied from that file. The pins are PStack at cursor/plugins `ab87fbc2134ca71833bfb23e44ac4cb398960053` (read 2026-12-06), Matt Pocock's skills at `6634aff` (read 2026-12-21), Ponytail at `c018488` (read 2026-12-21), and Thermo-Nuclear at cursor/plugins `ab87fbc2134ca71833bfb23e44ac4cb398960053`. `python3 checks/workflow.py` fails when a cited file is missing or its phrase is absent. PStack has 86 items here: 78 adopted under PStack's own names, `no-prose` adopted inside `stack-health`, and seven left out because they are Cursor-only, a cloud fleet, or covered by `sharpen`.
+This table maps every upstream item the stack adopted to the stack file that now holds it and a literal phrase copied from that file. The pins are PStack at cursor/plugins `ab87fbc2134ca71833bfb23e44ac4cb398960053` (read 2026-12-06), Matt Pocock's skills at `a4351dd` (read 2026-12-28), Ponytail at `c018488` (read 2026-12-21), and Thermo-Nuclear at cursor/plugins `ab87fbc2134ca71833bfb23e44ac4cb398960053`. `python3 checks/workflow.py` fails when a cited file is missing or its phrase is absent. PStack has 86 items here: 78 adopted under PStack's own names, `no-prose` adopted inside `stack-health`, and seven left out because they are Cursor-only, a cloud fleet, or covered by `sharpen`.
 
 
 ## PStack: command skills
@@ -115,6 +115,7 @@ This table maps every upstream item the stack adopted to the stack file that now
 |---|---|---|---|
 | Pocock | `grilling` | `skills/grilling/SKILL.md` | "There is no limit on how many questions one message carries" |
 | Pocock | `tdd` (mock drift) | `skills/tdd/SKILL.md` | "has a mock that returns or raises what the real dependency never would" |
+| Pocock | `domain-modeling` (generic nouns) | `skills/architect/SKILL.md` | "is qualified by the concept that owns it" |
 | Pocock | `diagnosing-bugs` | `skills/diagnosing-bugs/SKILL.md` | "(show the call and its redacted output), and that is" |
 | Ponytail | `ponytail` | `skills/ponytail/SKILL.md` | "Think like a lazy senior developer. The best code is the code nobody wrote" |
 | Ponytail | `ponytail-review` | `skills/ponytail/SKILL.md` | "the diff adds a new abstraction (a type, protocol, module, layer, wrapper or generic mechanism)" |

@@ -8,7 +8,7 @@ Freeze before contact, first response, maximum displacement, release and rest. W
 
 ## Prototype interruption first
 
-- A drag should follow the finger. Keep the grab offset. Decide what owns horizontal intent, vertical scroll, system back and nested gestures. Try a slow diagonal pickup and a fast reversal. Release at both sides of the commit threshold and cancel halfway. The next drag must work immediately.
+- A drag should follow the finger. Keep the grab offset. Decide what owns horizontal intent, vertical scroll, system back and nested gestures. Try a slow diagonal pickup and a fast reversal. Release at both sides of the commit threshold, release past it while flicking back (the item stays), and cancel halfway. The next drag must work immediately.
 - For a transition between levels, give one layer ownership of the moving object. Match start and end geometry, corners, clipping and text. Keep the source hidden only while its replacement owns the image. On interruption continue from what is visible. Check the destination focus, browser back, keyboard escape and scroll restoration.
 - For mouse and trackpad, test tiny wheel deltas, momentum, pointer exit, hover without click and zoom. Do not hijack page scrolling to demonstrate a scene. Keep a keyboard path. Test touch without hover.
 - For a tactile event, tie one appropriate cue to a real threshold or outcome. Avoid repeating it with every update. Compare silent, haptics off and hardware in hand. An operation must be understandable without any of those signals.
