@@ -426,11 +426,19 @@ else
     revision=$current
     old_skills=$(skill_names "$module" "$pinned")
     if [ "$action" = sync ]; then
-        git -C "$module" fetch --no-recurse-submodules --no-tags origin refs/heads/main:refs/remotes/origin/main
+        git -C "$module" fetch --no-recurse-submodules --no-tags origin +refs/heads/main:refs/remotes/origin/main
         revision=$(git -C "$module" rev-parse refs/remotes/origin/main)
-        git -C "$module" merge-base --is-ancestor "$pinned" "$current" &&
-            git -C "$module" merge-base --is-ancestor "$current" "$revision" ||
-            fail 'The submodule checkout and origin/main must advance from the pinned revision.'
+        # Exit 1 means no shared history; a shallow clone answers the same, so it never takes this way.
+        shared=0
+        git -C "$module" merge-base "$current" "$revision" >/dev/null || shared=$?
+        if [ "$current" = "$pinned" ] && [ "$shared" -eq 1 ] &&
+            [ "$(git -C "$module" rev-parse --is-shallow-repository)" = false ]; then
+            printf 'The pin %s is from a history origin/main no longer has; moving to origin/main.\n' "$pinned"
+        else
+            git -C "$module" merge-base --is-ancestor "$pinned" "$current" &&
+                git -C "$module" merge-base --is-ancestor "$current" "$revision" ||
+                fail 'The submodule checkout and origin/main must advance from the pinned revision.'
+        fi
         old_skills="$old_skills
 $(skill_names "$module" "$current")"
     else

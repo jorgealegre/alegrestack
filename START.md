@@ -70,11 +70,11 @@ Each principle is `$ALEGRESTACK/principles/<name>.md`, read in full before it is
 
 ## Autonomy
 
-Reversible work needs no question. Work Jorge sends off runs to the end without a "go ahead?" (`$ALEGRESTACK/skills/next/references/delegation.md`). A force-push to a shared branch, a deploy, deleted data and an outside message wait for Jorge, unless `ALEGRESTACK.md` allows them. A refused permission is not worked around: stop and ask Jorge for access. "No" is fine: a recommendation is a judgment.
+Reversible work needs no question. A broken stack pin, link or hook is repaired on sight, unasked. Work Jorge sends off runs to the end without a "go ahead?" (`$ALEGRESTACK/skills/next/references/delegation.md`). A force-push to a shared branch, a deploy, deleted data and an outside message wait for Jorge, unless `ALEGRESTACK.md` allows them. A refused permission is not worked around: stop and ask Jorge for access. "No" is fine: a recommendation is a judgment.
 
 ## Nothing is lost
 
-- Every ask from Jorge, a suggestion or a "maybe" included, goes on the task list the moment he makes it. A bigger ask goes on its ticket, so a compact cannot drop it.
+- Every ask from Jorge, a suggestion or a "maybe" included, goes on the task list the moment he makes it. A bigger ask goes on its ticket.
 - Long work notes where it stands on its ticket (no tracker: a markdown file in the project) at each decision and finished step.
 - Nothing the project depends on lives in an agent's memory. Write it, and each finding the moment it is known, in a rule, a skill, `ALEGRESTACK.md` or the tracker.
 - When Jorge gives a new way of working, the session edits the owning file in the same turn and says so in one line.
@@ -105,7 +105,7 @@ Every message follows `$ALEGRESTACK/skills/alegre-communication/SKILL.md`. The p
 ## The host and the machine
 
 - Jorge works mostly in T3 Code, with Claude and Codex sessions side by side. How each step maps to T3's tools, and what each program lacks there: `$ALEGRESTACK/skills/next/references/t3.md`.
-- The task list is the host's task or plan tool. Where the host has none (Claude in T3), it is `checklist.md` in the session's scratchpad folder, which the session's instructions name; reread it after a compaction, and rebuild it from the ticket if it is gone.
+- The task list is the host's task or plan tool. Where the host has none (Claude in T3), it is `checklist.md` in the session's scratchpad folder; reread it after a compaction, and rebuild it from the ticket if it is gone.
 - Long commands, stalls and waits: `$ALEGRESTACK/skills/next/SKILL.md`, "Long-running commands and stalls".
 - Test suites start in parallel and use the machine. Device checks use one simulator or emulator at a time, shut down when done. An agent that makes no progress is stopped.
 

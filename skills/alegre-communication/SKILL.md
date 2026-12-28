@@ -51,7 +51,7 @@ The last message of a turn is the only one he has to read.
 - It stands alone. It holds everything that needs his attention and repeats nothing he does not need.
 - Shape, sectioned and short: the result in a sentence or two first. Then **Needs you**, only if something does: a numbered list of what only he can decide or do. Then **Worth knowing**, only for surprises and what was not verified. Link the ticket and the PR; do not retell them.
 - When nothing is left for him, it ends with "Ready to archive."
-- It fits one phone screen: about 15 short lines and under about 1,000 characters. What does not fit goes on the ticket or in a file, linked. "Summarize" from Jorge means the last message broke this.
+- It is three to five sentences, plus a numbered list when there are questions (Jorge, 2026-12-28). What does not fit goes on the ticket or in a file, linked. "Summarize" from Jorge means the last message broke this.
 - Never a wall of text. Write it in the message itself. The app's next-step box or recap is never the only summary.
 - Bookkeeping is not news: submodule pointer moves, branch cleanup and other housekeeping are done and never mentioned.
 - A lesson line that landed gets one plain sentence, no jargon. Ask him only when a lesson is important enough that he should know it.
@@ -70,5 +70,5 @@ For research, plans and reviews too big for a message, show a deck that links th
 - [ ] Plain summary of at most ten lines written in the message before the go.
 - [ ] Status lines one line each, with no finding or question in them.
 - [ ] Final message stands alone, sectioned (result, Needs you, Worth knowing), in the message itself, not only in the next-step box; "Ready to archive." when nothing is left.
-- [ ] Final message fits one phone screen (about 15 lines, under about 1,000 characters).
+- [ ] Final message is three to five sentences, plus any numbered questions.
 - [ ] Unslop run on the final message.

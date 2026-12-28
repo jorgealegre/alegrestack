@@ -305,3 +305,22 @@ if XDG_CONFIG_HOME="$scratch/no-config" "$scratch/stack/bin/alegrestack" propaga
     exit 1
 fi
 grep -q 'alegrestack sync' "$scratch/propagate.out"
+# A pin from a history origin/main no longer has (the stack was republished) still syncs.
+git -C "$scratch/author" checkout -q --orphan republished
+git -C "$scratch/author" -c user.name=Check -c user.email=check@localhost commit -q -m 'Republish the stack'
+git -C "$scratch/author" push -q --force origin HEAD:main
+# A shallow submodule cannot prove that, so it is refused.
+shallow=$(git -C "$scratch/shop/.alegrestack" rev-parse --absolute-git-dir)/shallow
+git -C "$scratch/shop/.alegrestack" rev-parse HEAD > "$shallow"
+if "$root/bin/alegrestack" sync "$scratch/shop" > "$scratch/sync.out" 2>&1; then
+    echo "sync moved a shallow pin across histories" >&2
+    exit 1
+fi
+grep -q 'must advance from the pinned revision' "$scratch/sync.out"
+rm "$shallow"
+if "$root/bin/alegrestack" sync "$scratch/shop" > "$scratch/sync.out" 2>&1; then :; else
+    cat "$scratch/sync.out" >&2
+    exit 1
+fi
+grep -q 'from a history origin/main no longer has' "$scratch/sync.out"
+test "$(git -C "$scratch/shop/.alegrestack" rev-parse HEAD)" = "$(git -C "$scratch/author" rev-parse HEAD)"

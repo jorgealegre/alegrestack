@@ -20,11 +20,11 @@ Copy these steps into the session's checklist.
    - A rule that no session needed in four reports in a row is a candidate to delete. Name it in the report first, delete it the week after unless a session needed it.
    - Always-on text (`START.md`, `worker.md`, the hooks' output) keeps only what a check cannot catch. Task-specific rules move to the skill or playbook that needs them.
    - Never delete a safety, production or permission guard unless a check replaces it.
-6. **Decide and land.** Rank the findings by what they save Jorge. Land each change that is reversible and inside this repository, as `AGENTS.md` says: follow `$ALEGRESTACK/playbooks/authoring-a-skill.md` (its step 2: no project, client or person is named), run every check, commit and push. A new standing requirement, a permission or settings change, or a change in another project's files goes to "Needs you" with a recommendation. A finding about another project's rules goes to that project's tracker.
+6. **Decide and land.** Rank the findings by what they save Jorge. Land each change that is reversible and inside this repository, as `AGENTS.md` says: follow `$ALEGRESTACK/playbooks/authoring-a-skill.md` (its step 2: no project, client or person is named), run every check, commit and push. A new standing requirement, a permission or settings change, or a change in another project's files goes to "Needs you" with a recommendation. A broken stack pin in a project is the exception: repair it in the same run. A finding about another project's rules goes to that project's tracker.
 7. **Report.** Write `~/.local/state/alegrestack/health/<date>.md`, at most 60 lines, and commit only the stack changes. Its second line is `Covered to: <ISO time the inventory was taken>`.
    - **Score**: one line per stage (next entry, other vendor, review, close, waste): held, slipped or missing, with counts, and the change since last week.
    - **What shone**, **What slipped** (each with its fix, landed or proposed), **Upstream**, **Slimmed**, **Open** (carried to next week), and this run's cost.
-8. **Close.** The run's final message follows `$ALEGRESTACK/skills/alegre-communication/SKILL.md`: three to five short sections, the score first, "Needs you" only for decisions.
+8. **Close.** The run's final message follows `$ALEGRESTACK/skills/alegre-communication/SKILL.md`: three to five sentences, the score first, then numbered questions only for decisions.
 
 The lead runs on Opus, the Codex readers on Sol at high effort, the Claude readers on the reviewer role (Opus, high). The scout role is pinned to a smaller model: use it only for the inventory. The lead reads the readers' reports, not the transcripts.
 

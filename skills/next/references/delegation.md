@@ -1,9 +1,13 @@
 # Subagents, several tickets, and work Jorge sends off
 
+## Which model a helper runs
+
+Helpers default to Opus and Sol. A lead may start Astra helpers when the work gains from it and the Codex limit has room (Jorge, 2026-12-28); near the limit, back to Sol. A model Jorge names for a session holds for its helpers too.
+
 ## Brief a subagent
 
 - Start the brief with `Read <absolute $ALEGRESTACK>/worker.md before anything else.` The worker brief carries the rules that a subagent cannot get any other way.
-- Start each helper as an agent type, never with a `model`: the definitions in `$ALEGRESTACK/agents/` set its model, effort and tools, and a helper without a type gets the user settings' default.
+- Start each helper as an agent type, without a `model` unless it is an Astra launch or the model Jorge named (above): the definitions in `$ALEGRESTACK/agents/` set its model, effort and tools, and a helper without a type gets the user settings' default.
 - For a source-reading helper, state the source scope in the brief using [Jorge’s standing delegation permission](../../second-opinion/SKILL.md#standing-delegation-permission). For example, “Review the changed iOS and backend source for these PRs. Exclude customer data, credentials and production access.”
 - Then give the goal, the task, and pointers to files, not pasted context: the project rules, the base revision, the scope (file paths and the data shape), the proof that finishes the task, and the stop conditions.
 - Subagents never switch branches, stash, reset, commit or push. After a subagent returns, check the branch yourself.

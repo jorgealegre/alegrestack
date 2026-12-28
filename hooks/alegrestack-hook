@@ -7,7 +7,6 @@ session-start   prints $ALEGRESTACK, the project's settings path and START.md, a
 subagent-start  adds $ALEGRESTACK and worker.md to a subagent's context
 user-prompt     on a session's first prompt in an enrolled project, one line that sends a
                 change into next (helpers, whose prompt names worker.md, are skipped)
-                and, on any prompt of Jorge's that names Astra, lets that session start it once
 pre-merge       denies a merge (`gh pr merge`, `gh api -X PUT .../pulls/<n>/merge`,
                 or any pull-request merge or auto-merge tool) unless a PR comment's
                 first line is `AlegreStack review: PASS <head commit>`, and a merge
@@ -31,7 +30,6 @@ cannot read, which it refuses on), the call goes through with one warning line.
 import ast
 import fcntl
 import glob
-import hashlib
 import itertools
 import json
 import os
@@ -251,8 +249,7 @@ def helper_brief(prompt):
 
 
 def user_prompt(event):
-    """The first prompt of a session in an enrolled project gets one line that sends a change into next.
-    Each prompt of Jorge's that names Astra lets that session start it once (astra_grant)."""
+    """The first prompt of a session in an enrolled project gets one line that sends a change into next."""
     session, prompt = event.get("session_id"), event.get("prompt")
     if not isinstance(session, str) or not re.fullmatch(r"[\w.-]{1,128}", session):
         return
@@ -261,12 +258,6 @@ def user_prompt(event):
         if opening:  # Only the opening prompt makes a helper; the stage gate lets it through.
             first_prompt(session, "helpers")
         return
-    if isinstance(prompt, str) and re.search(r"\bastra\b", prompt, re.I):
-        try:
-            astra_grant(session).parent.mkdir(parents=True, exist_ok=True)
-            astra_grant(session).touch()
-        except OSError:
-            pass
     cwd = event_cwd(event)
     project, _ = find_project(cwd)
     if project is None:
@@ -671,45 +662,6 @@ def warn(message):
     json.dump({"systemMessage": message}, sys.stdout)
 
 
-ASTRA_GRANT_HOURS = 24
-
-
-def astra_grant(session):
-    """The marker of one Astra launch Jorge granted a session by naming Astra in his prompt. Named by
-    the id's hash: ids differ only in case on a case-insensitive disk."""
-    return state_folder("astra") / hashlib.sha256(session.encode()).hexdigest()
-
-
-def astra_named(event):
-    """Jorge named Astra in a recent prompt of this lead session and no launch has used it yet."""
-    session = event.get("session_id")
-    if not isinstance(session, str) or not session or helper_session(event):
-        return False
-    grant = astra_grant(session)
-    try:
-        if time.time() - grant.stat().st_mtime < ASTRA_GRANT_HOURS * 3600:
-            return True
-        grant.unlink()
-    except OSError:
-        pass
-    return False
-
-
-def use_astra_grant(event):
-    """An allowed Astra launch uses the grant: one launch per message of Jorge's that names it, so a
-    helper sharing the lead's session id (Codex) cannot start another."""
-    try:
-        astra_grant(event["session_id"]).unlink()
-    except (OSError, KeyError, TypeError, AttributeError):
-        pass
-
-
-def helper_model(tool_input):
-    target = tool_input.get("target")
-    model = tool_input.get("model") or (target.get("model") if isinstance(target, dict) else None)
-    return model if isinstance(model, str) else None
-
-
 def bad_agent(tool, tool_input, event=None):
     target = tool_input.get("target")
     model = tool_input.get("model") or (target.get("model") if isinstance(target, dict) else None)
@@ -717,9 +669,9 @@ def bad_agent(tool, tool_input, event=None):
         return (f"Helpers run on Opus or smaller; `{model}` is the tier above it, which only Jorge "
                 f"starts, and only for a lead session. Drop `model` and pass `subagent_type` "
                 f"{AGENT_TYPES}: its definition sets the model.")
-    if isinstance(model, str) and "astra" in model.lower() and not astra_named(event or {}):
-        return (f"Only Jorge starts Astra: a session may when his own message names it. Use a Sol-pinned "
-                f"role or request Sol explicitly instead of {model}.")
+    if isinstance(model, str) and "astra" in model.lower() and helper_session(event or {}):
+        return (f"Only a lead session starts Astra; a helper does not. Use a Sol-pinned role or request "
+                f"Sol explicitly instead of {model}.")
     if tool not in AGENT_TOOLS and not model:
         if helper_tool(tool) == "delegate":
             return "Set target.model to the available Opus or Sol model so the child cannot inherit the lead's model."
@@ -1764,8 +1716,6 @@ def pre_guard(event):
     reason = reason or stage_gate(event, tool, tool_input)
     if reason:
         deny(reason)
-    elif helper_tool(tool) and "astra" in (helper_model(tool_input) or "").lower():
-        use_astra_grant(event)
 
 
 COMMANDS = {"session-start": session_start, "subagent-start": subagent_start, "user-prompt": user_prompt,

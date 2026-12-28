@@ -733,49 +733,25 @@ class Guards(Folder):
         for tool, args in (
             ("spawn_agent", {"message": "Read history"}),
             ("spawn_agent", {"agent_type": "default", "fork_turns": "none"}),
-            ("spawn_agent", {"agent_type": "alegre-scout", "model": "gpt-6.2-astra"}),
             ("mcp__t3_code__delegate_task", {"task": "Compare designs"}),
-            ("mcp__t3_code__delegate_task", {"target": {"model": "gpt-6.2-astra"}}),
         ):
             with self.subTest(tool=tool, args=args):
                 self.assert_denied(self.guard(tool, args), "Sol")
         self.assertIsNone(self.guard("spawn_agent", {"agent_type": "alegre-scout"}))
         self.assertIsNone(self.guard("spawn_agent", {"fork_turns": "none", "model": "gpt-6.2-sol"}))
 
-    def test_astra_needs_jorges_own_message_naming_it(self):
-        state = self.tmp / "state"
-        self.env["XDG_STATE_HOME"] = str(state)
-        launch = ("spawn_agent", {"agent_type": "alegre-scout", "model": "gpt-6.2-astra"})
-
-        def prompt(text, session):
-            event = {"cwd": str(self.tmp), "session_id": session, "prompt": text}
-            self.assertEqual(self.run_hook("user-prompt", self.tmp, json.dumps(event)), "")
-
-        self.assert_denied(self.guard(*launch, session_id="lead"), "his own message names it", "gpt-6.2-astra")
-        prompt("Read /stack/worker.md before anything else.\nRun the review on Astra.", "helper")
-        self.assertFalse(any((state / "alegrestack/astra").glob("*")))
-        self.assert_denied(self.guard(*launch, session_id="helper"), "his own message names it")
-        prompt("a disastrous build; fix it", "lead")
-        self.assert_denied(self.guard(*launch, session_id="lead"), "his own message names it")
-        prompt("fix it", "lead")
-        prompt("Run the twin on ASTRA this time.", "lead")
-        self.assertIsNone(self.guard(*launch, session_id="lead"))
-        # One launch per naming: a Codex helper shares the lead's session id and must not inherit it.
-        self.assert_denied(self.guard(*launch, session_id="lead"), "his own message names it")
-        prompt("And Astra for the critique.", "lead")
-        self.assertIsNone(self.guard("mcp__t3_code__delegate_task", {"target": {"model": "gpt-6.2-astra"}},
-                                     session_id="lead"))
-        self.assert_denied(self.guard(*launch, session_id="other"), "his own message names it")
-        prompt("Astra again, please.", "lead")
-        self.assert_denied(self.guard(*launch, session_id="lead", agent_id="a1"), "his own message names it")
-        prompt("use astra", "session-ab")
-        self.assert_denied(self.guard(*launch, session_id="SESSION-AB"), "his own message names it")
-        self.assertIsNone(self.guard(*launch, session_id="session-ab"))
-        prompt("use astra", "old")
-        day_ago = time.time() - 25 * 3600
-        for marker in (state / "alegrestack/astra").glob("*"):
-            os.utime(marker, (day_ago, day_ago))
-        self.assert_denied(self.guard(*launch, session_id="old"), "his own message names it")
+    def test_a_lead_starts_astra_by_name_and_a_helper_does_not(self):
+        self.env["XDG_STATE_HOME"] = str(self.tmp / "state")
+        launches = (("spawn_agent", {"agent_type": "alegre-scout", "model": "gpt-6.2-astra"}),
+                    ("mcp__t3_code__delegate_task", {"target": {"model": "gpt-6.2-astra"}}))
+        event = {"cwd": str(self.tmp), "session_id": "helper",
+                 "prompt": "Read /stack/worker.md before anything else.\nRun the review on Astra."}
+        self.assertEqual(self.run_hook("user-prompt", self.tmp, json.dumps(event)), "")
+        for launch in launches:
+            for _ in range(2):  # Not a one-time grant.
+                self.assertIsNone(self.guard(*launch, session_id="lead"))
+            self.assert_denied(self.guard(*launch, session_id="helper"), "Only a lead session", "gpt-6.2-astra")
+            self.assert_denied(self.guard(*launch, session_id="lead", agent_id="a1"), "Only a lead session")
         self.assert_denied(self.guard("Agent", {"prompt": "x", "model": "claude-fable-5"}, session_id="lead"),
                            "Opus or smaller")
 
