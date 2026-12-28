@@ -22,6 +22,7 @@ Usage:
   alegrestack agents install|status|remove
   alegrestack propagate [<project> ...]
   alegrestack stage [<ticket> <stage> [--size <size>] [--by <name> --why <text>]]
+  alegrestack stage <ticket> grilled --answers <where the answers are>
   alegrestack stage <ticket> twinned <twin options>
   alegrestack twins <twin options>
   alegrestack cost <codex-session-id>

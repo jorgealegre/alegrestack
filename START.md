@@ -22,7 +22,7 @@ When a moment comes, its file is read in full, not recalled. The reply names eac
 | A fork that a run can settle | `$ALEGRESTACK/playbooks/prototype.md`, instead of a question |
 | A bug | `$ALEGRESTACK/skills/diagnosing-bugs/SKILL.md` |
 | A change to callers, contracts, stored data or sync | `$ALEGRESTACK/skills/blast-radius/SKILL.md` |
-| Each stage of `next`, where the project gates (`Gate paths`) | `alegrestack stage <ticket> intake --size <size>`, then `grilled`, `twinned`, `challenged`, `done`. The other vendor may start after `grilled`; source edits and building helpers wait for the size's stages |
+| Each stage of `next`, where the project gates (`Gate paths`) | `alegrestack stage <ticket> intake --size <size>`, then `grilled --answers "<ref>"`, `twinned`, `challenged`, `done`. The other vendor may start after `grilled`; source edits and building helpers wait for the size's stages |
 | Before review | `$ALEGRESTACK/skills/no-comments/SKILL.md` |
 | Review | `$ALEGRESTACK/skills/alegre-review/SKILL.md`. It gates `thermo-nuclear`. A design that is expensive to unwind also gets `$ALEGRESTACK/skills/interrogate/SKILL.md`. |
 | A measured number | `$ALEGRESTACK/skills/benchmark-checklist/SKILL.md` |

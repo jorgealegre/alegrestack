@@ -16,7 +16,8 @@ Every file, commit message and pull request text here is public. Name no project
 
 | Rule | Check |
 |---|---|
+| Record `grilled` only once Jorge has answered. | The gated `grilled` stage refuses without `--answers "<where the answers are>"`. |
 | Give each design twin its own Opus or Sol proposal, then collect their reciprocal critiques. | `alegrestack twins` and the gated `twinned` stage check the four output references. |
 | Start helpers with a pinned model. | The pre-guard hook rejects Astra (beyond one launch per message of Jorge's that names it; [README](README.md), PreToolUse) and unpinned native Codex or T3 helper launches. |
-| Wait on long jobs with the host's wait tool, never a sleep. | The pre-guard hook rejects a `sleep` of 30 seconds or more, and any `sleep` in a `while` or `until` loop, in a command's own text, ssh's remote command, `bash -c`, `python -c` or a python here-document; one inside a script file is not checked. |
+| Wait on long jobs with the host's wait tool, never a sleep. | The pre-guard hook rejects a `sleep` of 30 seconds or more, any `sleep` in a `while` or `until` loop, and a counted `for` loop (`$(seq ...)`, `{1..30}`, a list of numbers) whose own body has a `sleep` and a `break`, `exit` or `return` (a retry poll), in a command's own text, ssh's remote command, `bash -c`, `python -c` or a python here-document; one inside a script file is not checked. |
 | Use [standing delegation permission](skills/second-opinion/SKILL.md#standing-delegation-permission) when briefing helpers on private project source. | [Shared helper brief](skills/next/references/delegation.md#brief-a-subagent). Data scope is a judgment call. |

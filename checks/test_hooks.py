@@ -617,6 +617,16 @@ class Guards(Folder):
                         "cd x\nwhile pgrep make\ndo\n  sleep 4\ndone",
                         "until curl -s x; do bash -c 'sleep 1'; done", "while true; do ssh host 'sleep 2'; done",
                         "for i in 1 2; do while pgrep x; do sleep 1; done; done",
+                        "while true; do for f in a b; do echo $f; done; sleep 1; done",
+                        "for i in $(seq 1 30); do curl -sf http://localhost:3000 >/dev/null && break; sleep 1; done",
+                        "for i in 1 2 3; do curl -s x && break; sleep 1; done",
+                        "for i in 1 2; do sleep 1; if curl -s x; then exit 0; fi; done",
+                        "ssh host 'for i in 1 2 3; do sleep 2; pgrep x || break; done'",
+                        "bash -c 'for i in $(seq 10); do curl -s x && return; sleep 1; done'",
+                        "for i in 1 2; do case \"$i\" in a) echo A;; done) echo B;; esac; curl -s x && break; sleep 1; done",
+                        "for i in 1 2; do (curl -s x) && break; sleep 1; done",
+                        "for i in 1 2; do check && break; bash -c 'sleep 1'; done",
+                        "for i in 1 2; do ssh host 'sleep 1'; check || exit 1; done",
                         "python3 -c 'import time\nwhile not ready(): time.sleep(1)'",
                         "python3 - <<'PY'\nimport time\nwhile True:\n    if done(): break\n    time.sleep(interval)\nPY"):
             with self.subTest(command=command):
@@ -635,7 +645,13 @@ class Guards(Folder):
                         "python3 -c 'print(\"time.sleep(60)\")'", "python3 -c 'x = 1  # time.sleep(60)'",
                         "cat <<'TEXT' > notes.txt; python3 - <<'PY'\ntime.sleep(60)\nTEXT\nprint(1)\nPY",
                         "for f in *.md; do wc -l \"$f\"; sleep .1; done", "bash -n -c 'sleep 60'",
-                        "ssh -G -F /dev/null host 'sleep 60'", "for i in 1 2 3; do curl -s x && break; sleep 1; done",
+                        "ssh -G -F /dev/null host 'sleep 60'", "for f in *.png; do upload \"$f\"; sleep 1; done",
+                        "for i in 1 2 3; do curl -s x && break; done", "for f in a b; do sleep 1; done; curl x || exit 1",
+                        "for i in 1 2; do for j in 1 2; do curl x && break; done; sleep 1; done",
+                        "for i in 1 2; do case \"$i\" in a) echo A;; break) echo B;; esac; sleep 1; done",
+                        "for i in 1 2; do (exit 0); sleep 1; done", "for i in 1 2; do printf '%s\\n' ';' break; sleep 1; done",
+                        "for h in a b c; do ping -c1 \"$h\" && break; sleep 1; done",  # A list, not a count.
+                        "for i in 1 2; do echo x \\; exit; sleep 1; done", "for i in 1 2; do echo \"$(exit 1)\"; sleep 1; done",
                         "git commit -m 'Document '\"'\"'$(sleep 60)'\"'\"' syntax'", "echo hello # example: $(sleep 60)",
                         "python3 --version <<'EOF'\nimport time\ntime.sleep(60)\nEOF", "bash -n <<'EOF'\nsleep 60\nEOF",
                         "python3 -c 'def f(x): return x\ny = f(1)" + ".x" * 1000 + "\nprint(\"sleep\")'",
@@ -865,6 +881,8 @@ class StageGate(Folder):
     TWIN_REFS = ("--opus-proposal", "evidence/opus-proposal.md", "--sol-proposal", "evidence/sol-proposal.md",
                  "--opus-critique", "evidence/opus-critique.md", "--sol-critique", "evidence/sol-critique.md")
 
+    ANSWERS = ("--answers", "Jorge's reply in the ticket's comments")
+
     def setUp(self):
         super().setUp()
         self.env["XDG_STATE_HOME"] = str(self.tmp / "state")
@@ -916,10 +934,10 @@ class StageGate(Folder):
         self.assertIn("this is the result, not a refusal", self.stage("ENG-460", "intake", "--size", "Risky"))
         reason = self.edit()
         self.assertIn("ENG-460 (Risky) has not recorded grilled and twinned and challenged", reason)
-        self.assertIn("`alegrestack stage ENG-460 grilled`", reason)
+        self.assertIn('`alegrestack stage ENG-460 grilled --answers "<where the answers are>"`', reason)
         self.assertIn('`alegrestack stage ENG-460 waived --by jorge --why "<what he said>"`', reason)
         self.assertIn("The grilling comes first", self.stage("ENG-460", "twinned", ok=False))
-        self.stage("ENG-460", "grilled")
+        self.stage("ENG-460", "grilled", *self.ANSWERS)
         self.assertIn("runs as twins before the challenge", self.stage("ENG-460", "challenged", ok=False))
         self.assertIn("has not recorded twinned and challenged", self.edit("schema.sql"))
         self.stage("ENG-460", "twinned", *self.TWIN_REFS)
@@ -931,9 +949,23 @@ class StageGate(Folder):
         self.stage("ENG-460", "intake", "--size", "Risky")  # A reopen inherits nothing.
         self.assertIn("has not recorded grilled and twinned and challenged", self.edit())
 
+    def test_grilled_records_where_jorges_answers_are(self):
+        self.stage("ENG-21", "intake", "--size", "Small")
+        for args in ((), ("--answers", ""), ("--answers", "  "), ("--answers",), ("--why", "obvious"),
+                     ("--answers", "--why"), ("--answers", " --size ")):
+            with self.subTest(args=args):
+                reason = self.stage("ENG-21", "grilled", *args, ok=False)
+                self.assertIn('--answers "<where the answers are>"', reason)
+                self.assertIn('waived --by jorge --why "<his words>"', reason)
+                self.assertIn("has not recorded grilled", self.edit())
+        self.stage("ENG-21", "grilled", "--answers", "https://tracker.test/ENG-21#comment-3")
+        run = json.loads((self.project / ".git/alegrestack/runs/lead.json").read_text())
+        self.assertEqual(run["stages"]["grilled"]["answers"], "https://tracker.test/ENG-21#comment-3")
+        self.assertIsNone(self.edit())
+
     def test_twinned_requires_four_distinct_references_or_an_explicit_reason(self):
         self.stage("ENG-17", "intake", "--size", "Risky")
-        self.stage("ENG-17", "grilled")
+        self.stage("ENG-17", "grilled", *self.ANSWERS)
         reason = self.edit()
         for flag in self.TWIN_REFS[::2]:
             self.assertIn(flag, reason)
@@ -948,7 +980,7 @@ class StageGate(Folder):
 
     def test_existing_bare_twinned_record_does_not_open_the_gate(self):
         self.stage("ENG-18", "intake", "--size", "Risky")
-        self.stage("ENG-18", "grilled")
+        self.stage("ENG-18", "grilled", *self.ANSWERS)
         record = self.project / ".git/alegrestack/runs/lead.json"
         run = json.loads(record.read_text())
         for fields in ({}, {"no_twins": " "}, {"opus_proposal": "one proposal"}):
@@ -978,15 +1010,15 @@ class StageGate(Folder):
         self.assertIn("ENG-1 was in progress for this session; ENG-2 replaces it",
                       self.stage("ENG-2", "intake", "--size", "Small"))
         self.assertIn("has not recorded grilled at that size", self.edit())
-        self.stage("ENG-2", "grilled")
+        self.stage("ENG-2", "grilled", *self.ANSWERS)
         self.assertIsNone(self.edit())
         self.stage("ENG-3", "intake", "--size", "Normal")
-        self.stage("ENG-3", "grilled")
+        self.stage("ENG-3", "grilled", *self.ANSWERS)
         self.stage("ENG-3", "challenged")
         self.assertIsNone(self.edit())
         self.stage("ENG-3", "intake", "--size", "Risky")  # The diff found a risk path.
         self.assertIn("has not recorded grilled and twinned and challenged", self.edit())
-        self.stage("ENG-3", "grilled")
+        self.stage("ENG-3", "grilled", *self.ANSWERS)
         self.stage("ENG-3", "challenged", "--no-twins", "x", ok=False)
         self.stage("ENG-3", "twinned", "--no-twins", "one good answer: a renamed column")
         self.assertIn("has not recorded challenged", self.edit())  # The twin waiver opens no build.
@@ -997,7 +1029,7 @@ class StageGate(Folder):
         self.stage("ENG-4", "intake", "--size", "Risky")
         self.assertIn("has not recorded grilled", self.edit())
         self.stage("ENG-4", "intake", ok=False)
-        self.stage("ENG-9", "grilled", ok=False)
+        self.stage("ENG-9", "grilled", *self.ANSWERS, ok=False)
 
     def test_the_checkout_and_its_worktrees_share_the_run_and_the_main_policy(self):
         old = self.tmp / "project-old"  # Forked before the project opted in.
@@ -1005,7 +1037,7 @@ class StageGate(Folder):
         self.assertNotIn("Gate paths", (old / "ALEGRESTACK.md").read_text())
         self.assertIn("no ticket in progress", self.edit(root=old))
         self.stage("ENG-5", "intake", "--size", "Normal")
-        self.stage("ENG-5", "grilled", cwd=old)
+        self.stage("ENG-5", "grilled", *self.ANSWERS, cwd=old)
         self.stage("ENG-5", "challenged")
         worktree = self.tmp / "project-eng-5"
         git(self.project, "worktree", "add", "-q", str(worktree))
@@ -1110,7 +1142,7 @@ class StageGate(Folder):
                 self.assertIn("the stage record cannot be used", self.edit())
                 self.assertIn("the stage record cannot be used", self.call("Bash", {"command": "codex exec x"}))
                 self.assertIn(str(record), self.stage(ok=False))
-                self.stage("ENG-10", "grilled", ok=False)
+                self.stage("ENG-10", "grilled", *self.ANSWERS, ok=False)
         self.assertIn("An unreadable record was in progress", self.stage("ENG-10", "intake", "--size", "Tiny"))
         self.assertIsNone(self.edit())
 
@@ -1136,7 +1168,7 @@ class StageGate(Folder):
         codex_lead = {"turn_id": "t1"}  # A Codex lead: Claude is the other vendor.
         self.assertIn("starts the other vendor", self.call("Bash", {"command": "claude -p 'twin' < /dev/null"}, **codex_lead))
         self.assertIsNone(self.call("Bash", {"command": "scripts/agents/codex.sh approach /tmp/o.md"}, **codex_lead))
-        self.stage("ENG-12", "grilled")
+        self.stage("ENG-12", "grilled", *self.ANSWERS)
         for tool, tool_input in launches:
             self.assertIsNone(self.call(tool, tool_input))
 
@@ -1147,7 +1179,7 @@ class StageGate(Folder):
         self.stage("ENG-20", "intake", "--size", "Risky")
         for role in ("research", "review"):
             self.assertIn("has not recorded grilled at that size", self.call(tool, {**reader, "role": role}))
-        self.stage("ENG-20", "grilled")
+        self.stage("ENG-20", "grilled", *self.ANSWERS)
         for role in ("research", "review"):
             self.assertIsNone(self.call(tool, {**reader, "role": role}))
         self.assertIn("has not recorded twinned at that size", self.call(tool, {**reader, "role": "implementation"}))
@@ -1161,7 +1193,7 @@ class StageGate(Folder):
                    for kind in ("alegre-scout", "alegre-reviewer", "alegre-verifier")]
         readers.append(("spawn_agent", {"message": "x", "model": "gpt-6.2-sol", "agent_type": "explorer"}))
         self.stage("ENG-13", "intake", "--size", "Normal")
-        self.stage("ENG-13", "grilled")
+        self.stage("ENG-13", "grilled", *self.ANSWERS)
         for tool, tool_input in builders:
             with self.subTest(tool=tool, tool_input=tool_input):
                 self.assertIn("has not recorded challenged", self.call(tool, tool_input))
@@ -1177,7 +1209,7 @@ class StageGate(Folder):
         shared = [("Agent", {"prompt": "x", "subagent_type": "alegre-worker"}),
                   ("mcp__t3-code__delegate_task", {"task": "x", "target": {"model": "claude-opus-5-5"}, "role": "implementation"})]
         self.stage("ENG-16", "intake", "--size", "Risky")
-        self.stage("ENG-16", "grilled")
+        self.stage("ENG-16", "grilled", *self.ANSWERS)
         for tool, tool_input in probes:
             self.assertIn("has not recorded twinned at that size", self.call(tool, tool_input))
         self.stage("ENG-16", "twinned", *self.TWIN_REFS)
@@ -1199,7 +1231,7 @@ class StageGate(Folder):
             writer = subprocess.run([str(HOOK), "pre-guard"], cwd=self.project, env=self.env, input=event,
                                     capture_output=True, text=True, timeout=10)
             self.assertIn("another session is recording a stage here", writer.stdout)
-        self.stage("ENG-14", "grilled")
+        self.stage("ENG-14", "grilled", *self.ANSWERS)
 
     def test_an_allowed_patch_of_twenty_files_reads_git_once(self):
         self.stage("ENG-15", "intake", "--size", "Tiny")

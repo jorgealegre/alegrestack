@@ -32,6 +32,7 @@ import ast
 import fcntl
 import glob
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -930,7 +931,8 @@ def sleep_seconds(args):
 # A loop keyword that starts a command in the text itself, as SLEEP_START does for `sleep`.
 LOOP_START = re.compile(r"(?:^|[;&|({\n]|\b(?:do|then|else))\s*(?:while|until|for)\s")
 LOOPS = {"while", "until", "for"}
-POLLS = {"while", "until"}  # A `for` loop walks a list; only these wait on a condition.
+POLLS = {"while", "until"}  # These wait on a condition. A `for` loop polls only as polling_fors says.
+LEAVES = {"break", "exit", "return"}
 PYTHONS = re.compile(r"python[\d.]*")
 SSH_VALUE_OPTIONS = set("BbcDEeFIiJLlmOoPpQRSWw")  # ssh's options that take a value.
 SSH_NO_COMMAND = set("GN")  # ssh's options that run no remote command.
@@ -1018,6 +1020,210 @@ def heredoc_bodies(command):
     return found
 
 
+SHELL_OPERATORS = (";;&", ";;", ";&", ";", "&&", "&>>", "&>", "&", "||", "|&", "|", "(", ")", "\n",
+                   ">>", ">&", ">|", "<<<", "<<", "<&", "<>", ">", "<")
+REDIRECTIONS = {">>", ">&", ">|", "<<<", "<<", "<&", "<>", ">", "<", "&>>", "&>"}
+OPENERS = {"do", "then", "else", "elif", "if", "{", "}", "!", "fi", "time"}
+
+
+def closing(text, index, opener, closer):
+    """The index just past the `closer` that matches the `opener` before `index`, skipping quotes."""
+    depth = 1
+    while index < len(text) and depth:
+        char = text[index]
+        if char == "\\":
+            index += 1
+        elif char in "'\"":
+            end = text.find(char, index + 1)
+            index = len(text) - 1 if end < 0 else end
+        elif char == opener:
+            depth += 1
+        elif char == closer:
+            depth -= 1
+        index += 1
+    return index
+
+
+def shell_tokens(command):
+    """("word", text without its quotes) and ("op", operator) for a shell command. A quoted or
+    escaped separator stays in its word, and `$(...)`, `${...}` and backquotes stay whole, so their
+    contents are no command here. A redirection drops its target; a comment is skipped."""
+    text, index, word, started = without_heredocs(command), 0, [], False
+    while index < len(text):
+        char = text[index]
+        if char in " \t\r" or (char == "#" and not started):
+            if char == "#":
+                index = text.find("\n", index) % (len(text) + 1)
+                continue
+            if started:
+                yield "word", "".join(word)
+                word, started = [], False
+            index += 1
+            continue
+        operator = next((op for op in SHELL_OPERATORS if text.startswith(op, index)), None)
+        if operator:
+            if started:
+                yield "word", "".join(word)
+                word, started = [], False
+            yield ("redirect" if operator in REDIRECTIONS else "op"), operator
+            index += len(operator)
+            continue
+        started = True
+        if char == "\\":
+            word.append(text[index + 1:index + 2].replace("\n", ""))
+            index += 2
+        elif char == "'":
+            end = text.find("'", index + 1)
+            end = len(text) if end < 0 else end
+            word.append(text[index + 1:end])
+            index = end + 1
+        elif char == '"':
+            index += 1
+            while index < len(text) and text[index] != '"':
+                if text[index] == "\\" and text[index + 1:index + 2] in ('"', "\\", "$", "`"):
+                    index += 1
+                elif text.startswith("$(", index):
+                    end = closing(text, index + 2, "(", ")")
+                    word.append(text[index:end])
+                    index = end
+                    continue
+                word.append(text[index:index + 1])
+                index += 1
+            index += 1
+        elif text.startswith("$(", index) or text.startswith("${", index):
+            pair = "()" if text[index + 1] == "(" else "{}"
+            end = closing(text, index + 2, *pair)
+            word.append(text[index:end])
+            index = end
+        elif char == "`":
+            end = text.find("`", index + 1)
+            end = len(text) if end < 0 else end + 1
+            word.append(text[index:end])
+            index = end
+        else:
+            word.append(char)
+            index += 1
+    if started:
+        yield "word", "".join(word)
+
+
+def runs_sleep(program, depth):
+    """Whether a simple command sleeps: `sleep` itself, or ssh's remote command or `bash -c` that
+    starts one."""
+    name = os.path.basename(program[0])
+    inner = (ssh_command(program) if name == "ssh" else shell_command(program) if name in SHELLS
+             else None)
+    if name == "sleep" or not inner or depth > 4:
+        return name == "sleep"
+    return any(runs_sleep(program, depth + 1) for program in shell_programs(inner))
+
+
+def shell_programs(command):
+    """The program of each simple command, after its keywords and runners."""
+    words = []
+    for kind, value in list(shell_tokens(command)) + [("op", ";")]:
+        if kind == "word" and (words or value not in OPENERS | LOOPS):
+            words.append(value)
+        elif kind == "op":
+            program = unwrap(words)[1] if words else []
+            if program:
+                yield program
+            words = []
+
+
+COUNTER = re.compile(r"^(?:\$\(|`)\s*seq\b|^\{-?\d+\.\.-?\d+(?:\.\.-?\d+)?\}$")
+
+
+def counts_up(header):
+    """True when a `for` header walks a count: `i in $(seq 1 30)`, `i in {1..30}`, `i in 1 2 3`."""
+    items = header[header.index("in") + 1:] if "in" in header else []
+    return any(COUNTER.match(item) for item in items) or (len(items) > 1 and all(i.isdigit() for i in items))
+
+
+def polling_fors(command, depth=0):
+    """Yield the sleep of each `for` loop that polls: a bounded retry whose own body has both a
+    sleep and a `break`, `exit` or `return` that leaves it (not one in a subshell, a nested loop, a
+    `case` label or quotes). Only a counted loop counts (`$(seq ...)`, `{1..30}` or a list of
+    numbers): retries count, while a loop over files, hosts or words paces a list and stays allowed,
+    as does a `for` loop with a sleep and no way out. Like blind_waits it also reads ssh's remote
+    command and `bash -c`."""
+    if depth > 4 or "sleep" not in command:
+        return
+    frames, words, start, header, drop = [], [], True, False, False  # [kind, sleep, leaves, header]
+
+    def finish(words):
+        program = unwrap(words)[1] if words else []
+        if not program:
+            return
+        name = os.path.basename(program[0])
+        if name == "ssh" or name in SHELLS:
+            inner = ssh_command(program) if name == "ssh" else shell_command(program)
+            yield from polling_fors(inner or "", depth + 1)
+        loop = next((frame for frame in reversed(frames) if frame[0] in LOOPS), None)
+        if loop is None or loop[0] != "for":
+            return
+        if runs_sleep(program, depth):
+            loop[1] = loop[1] or " ".join(program)
+        elif name in LEAVES and not any(frame[0] == "(" for frame in frames[frames.index(loop):]):
+            loop[2] = True
+
+    for kind, value in list(shell_tokens(command)) + [("op", ";")]:
+        top = frames[-1] if frames else None
+        if kind == "redirect":
+            drop = True
+            continue
+        if kind == "word" and drop:
+            drop = False
+            continue
+        drop = False
+        if top and top[0] == "case" and top[1] != "body":  # The subject, `in` and each label.
+            if kind == "word" and value == "esac" and top[1] == "label" and not top[2]:
+                frames.pop()
+            elif kind == "word":
+                top[1], top[2] = ("label", False) if value == "in" and top[1] == "head" else (top[1], True)
+            elif value == ")" and top[1] == "label":
+                top[1] = "body"
+            continue
+        if kind == "word":
+            if header:
+                frames[-1][3].append(value)
+                continue
+            if start and value in OPENERS:
+                continue
+            if start and value in LOOPS:
+                frames.append([value, None, False, []])
+                header = value == "for"
+                continue
+            if start and value == "done":
+                while frames and frames[-1][0] not in LOOPS:
+                    frames.pop()
+                if frames:
+                    loop = frames.pop()
+                    if loop[0] == "for" and loop[1] and loop[2] and counts_up(loop[3]):
+                        yield loop[1]
+                continue
+            if start and value == "case":
+                frames.append(["case", "head", False])
+                continue
+            if start and value == "esac" and top and top[0] == "case":
+                frames.pop()
+                continue
+            words.append(value)
+            start = False
+            continue
+        yield from finish(words)
+        words, start, header = [], True, False
+        if value == "(":
+            frames.append(["(", None, False])
+        elif value == ")" and top and top[0] == "(":
+            frames.pop()
+        elif value in (";;", ";&", ";;&"):
+            while frames and frames[-1][0] != "case":
+                frames.pop()
+            if frames:
+                frames[-1][1:] = ["label", False]
+
+
 def blind_waits(command, depth=0, looping=False):
     """Yield (what waits, whether it polls in a loop) for each blind wait the command starts: a
     `sleep` of SLEEP_LIMIT or more, or any `sleep` in a `while` or `until` loop. Besides the command
@@ -1060,7 +1266,7 @@ def blind_waits(command, depth=0, looping=False):
 
 
 def long_sleep(command):
-    for wait, looped in blind_waits(command):
+    for wait, looped in itertools.chain(blind_waits(command), ((wait, True) for wait in polling_fors(command))):
         where = " in a loop" if looped else ""
         return (f"`{wait}`{where} waits blind. Run the work in the background and wait on it with the "
                 f"host's wait or monitor tool, or on a helper's completion; never a sleep or a polling "
@@ -1318,6 +1524,10 @@ def lead_name(session):
     return session if isinstance(session, str) and re.fullmatch(r"[\w.-]{1,128}", session) else None
 
 
+def grilled_form(ticket):
+    return f'alegrestack stage {ticket} grilled --answers "<where the answers are>"'
+
+
 def stage_refusal(what, stack, run, missing):
     nxt = stack / "skills/next/SKILL.md"
     if run is None:
@@ -1328,7 +1538,7 @@ def stage_refusal(what, stack, run, missing):
     ticket, steps = run["ticket"], []
     if "grilled" in missing:
         steps.append(f"Grill Jorge ({stack / 'skills/grilling/SKILL.md'}), every independent question "
-                     f"at once. Then run `alegrestack stage {ticket} grilled`.")
+                     f"at once. Then run `{grilled_form(ticket)}`.")
     if "twinned" in missing:
         steps.append(twin_instructions(f"alegrestack stage {ticket} twinned"))
     if "challenged" in missing:
@@ -1454,14 +1664,15 @@ def parse_stage_options(args, names):
 
 def record_stage(args, record, run, problem):
     ticket, stage = (args + ["", ""])[:2]
-    names = TWIN_OPTIONS if stage == "twinned" else ("size", "by", "why")
+    names = TWIN_OPTIONS if stage == "twinned" else ("size", "by", "why", "answers")
     options = parse_stage_options(args[2:], names)
     size = (options or {}).get("size", "").capitalize()
     stages = counted(run) if run else {}
     error = None
-    if not TICKET.fullmatch(ticket) or stage not in STAGES or (options is None and stage != "twinned"):
+    if not TICKET.fullmatch(ticket) or stage not in STAGES or (
+            options is None and stage not in ("twinned", "grilled")):
         error = ("usage: alegrestack stage [<ticket> intake --size Tiny|Small|Normal|Risky | <ticket> "
-                 f"grilled|challenged|done | <ticket> twinned {TWIN_FORM} | "
+                 f"grilled --answers <ref> | <ticket> challenged|done | <ticket> twinned {TWIN_FORM} | "
                  f"<ticket> twinned {NO_TWINS_FORM} | <ticket> waived "
                  "--by <name> --why <text>]")
     elif stage == "intake" and size not in SIZES:
@@ -1471,8 +1682,14 @@ def record_stage(args, record, run, problem):
     elif stage != "intake" and (run is None or run["ticket"] != ticket):
         error = (f"{ticket} is not this session's ticket in progress; record it first: "
                  f"`alegrestack stage {ticket} intake --size <size>`.")
+    # Only a new `grilled` needs --answers: one recorded before the option existed still counts.
+    elif stage == "grilled" and (options or {}).get("answers", "") in {"", *(f"--{n}" for n in names)}:
+        error = (f"grilled records where Jorge's answers are: `{grilled_form(ticket)}`. Give a link "
+                 "or reference to his answers (a ticket comment, his message), or, in a run he sent "
+                 "off, the ticket comment that records each default. If he said go without questions, "
+                 f"record his words: `alegrestack stage {ticket} waived --by jorge --why \"<his words>\"`.")
     elif stage in ("twinned", "challenged") and not {"grilled", "waived"} & set(stages):
-        error = f"The grilling comes first: `alegrestack stage {ticket} grilled`."
+        error = f"The grilling comes first: `{grilled_form(ticket)}`."
     elif stage == "twinned" and not valid_twins(options or {}):
         error = twin_instructions(f"alegrestack stage {ticket} twinned")
     elif stage == "challenged" and run["size"] == "Risky" and not {"twinned", "waived"} & set(stages):
@@ -1495,6 +1712,8 @@ def record_stage(args, record, run, problem):
     entry = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "size": run["size"]}
     if stage == "waived":
         entry.update(by=options["by"], why=options["why"])
+    if stage == "grilled":
+        entry.update(answers=options["answers"])
     if stage == "twinned":
         entry.update(options)
     run["stages"][stage] = entry
