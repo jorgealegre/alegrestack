@@ -30,10 +30,10 @@ The lead runs on Opus, the Codex readers on Sol at high effort, the Claude reade
 
 ## The scheduled task
 
-T3 task "⏰ Stack health (weekly)" in the AlegreStack project, Mondays 07:30 local time, a fresh session each run in one thread. Its prompt only points here:
+T3 task "⏰ Stack health (weekly)" in the AlegreStack project, Mondays 07:30 local time, a fresh session each run in one thread. A task runs on the model of its thread (or, without a thread, the model stored when it was made); T3 has no "follow the default" setting, so a new default model means setting that thread's model. Its prompt only points here:
 
 ```text
-Work in ~/Developer/alegrestack (the main checkout, not a worktree): run `git pull -q` there (if it refuses because another session has unsaved edits, carry on with the checkout as it is and say so in the report), read AGENTS.md and START.md, then playbooks/stack-health.md, and run the weekly stack health audit it describes for the sessions since the last report in ~/.local/state/alegrestack/health/. Use Opus for yourself and helpers, and Codex (Sol, high effort) for the other-vendor twin of every reader. This is a scheduled run, not scheduling setup: do not create, enable, edit or run schedules.
+Work in ~/Developer/alegrestack (the main checkout, not a worktree): run `git pull -q` there (if it refuses because another session has unsaved edits, carry on with the checkout as it is and say so in the report), read AGENTS.md and START.md, then playbooks/stack-health.md, and run the weekly stack health audit it describes for the sessions since the last report in ~/.local/state/alegrestack/health/. Use the default models; every reader gets an other-vendor twin on Codex at high effort. This is a scheduled run, not scheduling setup: do not create, enable, edit or run schedules.
 ```
 
 The slimming step adapts PStack's no-prose (Lauren Tan, MIT): skills/no-prose. See LICENSES/pstack.txt.
