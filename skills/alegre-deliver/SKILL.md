@@ -111,6 +111,14 @@ During enrollment, use the [CI setup guide](references/ci.md) for agreed changes
 
 - 2026-11-30 · When several PRs will land in a row and CI takes ten minutes or more each, put each branch on the previous one before running its battery. After the earlier PR's squash merge, `git rebase --onto origin/main <previous branch>` gives the same tree, so the battery's pass holds, the review carries to the new head by the identical-tree rule in [alegre-review, Record the result](../alegre-review/SKILL.md#6-record-the-result), and the CI waits overlap. Six PRs landed one after another cost about an hour of waiting.
 
+## Read the number
+
+A change whose spec names a metric is not finished when it ships.
+
+- **At launch, whatever the traffic,** file the follow-up ticket, with the Watch label where the tracker has it (`$ALEGRESTACK/skills/alegre-linear/SKILL.md`). Its due date is the day the spec names, else seven days later. It holds the question, the query, the result expected, what each outcome means, and whether the first real event has arrived.
+- **Give it a wake-up.** The project's daily or weekly routine reads tickets that are due. Name that routine on the ticket. In a project with none, set one run for the due date with the host's scheduler, whose prompt points at the ticket.
+- **On the day,** the session that picks it up reads the number, says in one sentence keep, change or remove, records it and closes the ticket. With no event at all, it checks that the event is sent. With too few people to tell, it asks them, or sets a new date with its own wake-up.
+
 ## Checklist
 
 - [ ] Only the ticket's files staged (`git add <paths>`, never `-A`); tool noise dropped.
@@ -120,6 +128,7 @@ During enrollment, use the [CI setup guide](references/ci.md) for agreed changes
 - [ ] Review record `AlegreStack review: PASS <sha>` matches the current head; required checks read green right before the merge.
 - [ ] Merged pinned to the reviewed head (`--match-head-commit` or the PR tool's expected-head field); landed state read back.
 - [ ] Destination confirmed and recorded on the ticket.
+- [ ] Metric named in the spec: follow-up ticket filed with its due date, its reader and whether the first event arrived.
 - [ ] Docs the change made untrue changed in the same push.
 - [ ] Branches deleted, worktree removed, checkouts on main, processes stopped, scratch copies removed, pointers moved, without asking.
 

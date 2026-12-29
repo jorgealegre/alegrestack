@@ -7,7 +7,7 @@ description: Set up a codebase for agent-driven development and verification; us
 
 For a user-facing surface, identify the maintained design source and one safe journey in the project settings. Point to the existing authority. The first visual task runs the intake of `$ALEGRESTACK/skills/design-direction/SKILL.md`.
 
-Size the setup to the project. A small project, such as a site for a friend's shop or a script for one person, gets the settings file, its tracker (the one it has; with none, Linear, or a markdown file in the repository when it has no Linear team), one verification path for its real surface, and the review route. Steps 3 and 4 below then cover only that one path; the rest waits until the project needs it. A product gets the whole list.
+The baseline below holds for every project. Size the rest of the setup to the project. A small project, such as a site for a friend's shop or a script for one person, gets the settings file, its tracker (the one it has; with none, Linear, or a markdown file in the repository when it has no Linear team), one verification path for its real surface, and the review route. Steps 3 and 4 below then cover only that one path; the rest waits until the project needs it. A product gets the whole list.
 
 1. Read the project’s agent instructions, entry docs, and CI or test scripts. For an installation request, first follow “Migrate existing skills” below from the shared clone if a local next exists. Then use the install path in the [stack README](../../README.md). The installer writes a block in the project’s `AGENTS.md` that points agents at `.alegrestack/START.md`, then the project’s `ALEGRESTACK.md`. Reuse the existing Claude import of `AGENTS.md`, or add that same pointer to `CLAUDE.md`. Keep the app’s own commands, conventions, and permissions in the project.
 2. Run `python3 <skill>/scripts/doctor.py <project>` from any directory for a bounded inventory. Confirm the app's real surfaces, supported environments, and local or test target from project evidence.
@@ -16,6 +16,27 @@ Size the setup to the project. A small project, such as a site for a friend's sh
 5. Drive one real task through the installed app or its normal endpoint using the project's entry point. Observe the effect independently through the rendered UI, a separate read request, or a fresh app launch, as the task warrants. Capture the command, target and expected and observed outcome. Run the project's targeted checks and resolve setup or verification failures within scope. Document the shortest path another agent can rerun. For a project-local verification skill, use `$ALEGRESTACK/skills/create-verification-skill/SKILL.md`, and keep it current with `$ALEGRESTACK/skills/maintain-verification-skill/SKILL.md`.
 6. Make the test battery one command that starts every suite at once, each in its own process, with a timeout per suite, and records each suite's time. A suite that cannot run beside another is a harness bug: give it a per-run copy of its ports, files, locks and databases.
 7. Install the stack's hooks for the host, as the [stack README](../../README.md) says: the session-start pointer to the stack and the merge guard that reads the review record.
+
+## The baseline
+
+A project below the baseline gets there before other changes to it (Jorge, 2026-12-28: "the first priority should always be getting the project on par with what the stack suggests"). The first-prompt hook names the gaps it reads in the `## Baseline` section of `ALEGRESTACK.md`. `next`, "Intake", says when that happens and what goes ahead of it.
+
+| Item | It is there when |
+| --- | --- |
+| Tests on every change | The battery runs by itself on each push or PR, and a failure stops the change. |
+| Linter | The language's usual linter runs in the battery with warnings as errors. |
+| Comment check | A check in the battery refuses the comments `$ALEGRESTACK/skills/no-comments/SKILL.md` refuses. |
+| Picture tests | The harness is in the battery with the main screens in it ([snapshot tests](../alegre-verify/references/snapshots.md)). Later changes add the screens they touch. |
+| Real-use check | One written command or short path drives the running app through a real task. |
+| Plan gate | `Gate paths` names the source folders. |
+
+1. Check each item against the code and CI, never against what a rule says exists. Record what you ran or read.
+2. Write each as its command or file in backticks, `missing` with its ticket, or `not needed: <reason>`. The hook takes anything else for a gap. A project with no screens needs no picture tests. Size alone is no reason.
+3. Close the gaps, cheapest first, each as its own ticket through `next`, whose intake lets such a ticket straight through. See each new check fail once on a planted fault. An existing pile of violations is fixed in that change, or held by a list that can only shrink.
+4. See the stack's hooks fire in this project: the first prompt names the gaps that are left.
+5. Then do what Jorge asked for. Do not end the session on the setup.
+
+**Only the tools it needs.** In the project's `.claude/settings.json`, turn off the plugins for platforms it does not have (`"enabledPlugins": {"<plugin>": false}`), and list by name the skills it seldom needs (`"skillOverrides": {"<skill>": "name-only"}`; `"on"` brings back one that the user settings list by name only). Every listed description takes room from the others. A skill listed by name alone still loads when it is called.
 
 ## Configure the project
 
@@ -65,6 +86,8 @@ Discovery runs no project scripts. Probes may launch a disposable browser, ask t
 - [ ] `ALEGRESTACK.md` filled from evidence: tracker, commands, battery command, targets, delivery route, approval boundaries, security paths, review defaults, area skills.
 - [ ] `AGENTS.md` and the host entry points point to `.alegrestack/AGENTS.md` and `ALEGRESTACK.md`.
 - [ ] Local skills migrated: shared rules deleted locally, project facts moved, kept skills name their shared owner.
+- [ ] Every baseline item proven, `missing` with a ticket, or `not needed` with a reason; gaps closed before other work.
+- [ ] Plugins and skills for other platforms off or listed by name only.
 - [ ] One real task driven through the app and observed independently.
 - [ ] Battery runs every suite in parallel, each with a timeout.
 - [ ] Stack hooks installed and seen firing (session start, merge guard).

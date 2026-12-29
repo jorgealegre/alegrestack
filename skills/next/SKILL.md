@@ -27,21 +27,23 @@ It applies to every change to code, docs, configuration, rules or skills in an e
 
 ## 1. Start
 
-1. Where the project's `ALEGRESTACK.md` lets pointer moves go straight to `main`, run `alegrestack propagate <consuming Git root>` (from the master clone, `bin/alegrestack`, when the command is not on the PATH). It moves the project's pin to the stack's published `main`, commits only the pin, its skill links and the AGENTS.md block, and pushes them. If it skips the project, its line says why: a local skill with a shared skill's name means the "Migrate existing skills" step of `$ALEGRESTACK/skills/alegre-onboard/SKILL.md`, then run it again. Any other skip (offline, local changes to the pin) is said in one line, and the work goes on with the current pin. Elsewhere, run `alegrestack sync` and deliver the pin the way the project delivers configuration. In the stack's own repository, skip this step.
-2. Read the root `ALEGRESTACK.md` and the project's agent instructions. If the settings are absent or blank, read `$ALEGRESTACK/skills/alegre-onboard/SKILL.md` now ([onboarding](../alegre-onboard/SKILL.md)).
-3. Name the session as START.md says ("Talking to Jorge"), with the rename tool, in the first turn. The first reply names the product the work is for. When the ask is about another product than this folder's, say so before any work, and move the work to that product's folder or session.
-4. If Jorge comes back to a long session or asks "where are we?", run `$ALEGRESTACK/skills/ketchup/SKILL.md` before anything else. If you resume work that another session started, follow `$ALEGRESTACK/playbooks/session-pickup.md`.
+1. Settle which product the work is for, and name it in the first reply. Everything below happens in that product's folder. When the ask is about another product than this folder's, say so before any work, and move the work to that product's folder or session.
+2. Where the project's `ALEGRESTACK.md` lets pointer moves go straight to `main`, run `alegrestack propagate <consuming Git root>` (from the master clone, `bin/alegrestack`, when the command is not on the PATH). It moves the project's pin to the stack's published `main`, commits only the pin, its skill links and the AGENTS.md block, and pushes them. If it skips the project, its line says why: a local skill with a shared skill's name means the "Migrate existing skills" step of `$ALEGRESTACK/skills/alegre-onboard/SKILL.md`, then run it again. Any other skip (offline, local changes to the pin) is said in one line, and the work goes on with the current pin. Elsewhere, run `alegrestack sync` and deliver the pin the way the project delivers configuration. In the stack's own repository, skip this step.
+3. Read the root `ALEGRESTACK.md` and the project's agent instructions. If the settings are absent or blank, read `$ALEGRESTACK/skills/alegre-onboard/SKILL.md` now ([onboarding](../alegre-onboard/SKILL.md)).
+4. Name the session as START.md says ("Talking to Jorge"), with the rename tool, in the first turn.
+5. If Jorge comes back to a long session or asks "where are we?", run `$ALEGRESTACK/skills/ketchup/SKILL.md` before anything else. If you resume work that another session started, follow `$ALEGRESTACK/playbooks/session-pickup.md`.
 
 ## 2. Intake: one ticket owns the work
 
 Read `$ALEGRESTACK/skills/alegre-linear/SKILL.md` now when the tracker is Linear ([Linear](../alegre-linear/SKILL.md)). For another tracker, use the procedure in `ALEGRESTACK.md`. Copy the checklist.
 
-1. For "what should we work on", read the queue, the open PRs and the working-tree state. Rank work in flight first (an open must-fix, a half-built ticket), then what unblocks the most, then the project's order and priority (its `ALEGRESTACK.md`). Leave out a ticket that another running session owns. Leave out a ticket that waits on Jorge's decision, unless it carries his dated answer. Interactive: offer two or three candidates in plain words, your pick first. Autonomous: take the top one and say so.
+1. For "what should we work on", read the queue, the open PRs and the working-tree state. Rank work in flight first (an open must-fix, a half-built ticket, a Watch ticket whose date has come), then what unblocks the most, then the project's order and priority (its `ALEGRESTACK.md`). Leave out a ticket that another running session owns. Leave out a ticket that waits on Jorge's decision, unless it carries his dated answer. Interactive: offer two or three candidates in plain words, your pick first. Autonomous: take the top one and say so.
 2. If the ask is not in the tracker, search for it first. If no ticket owns it, create one: a small, plain title that names the result, and Jorge's words as the source. Then carry on. Do not ask permission to file it.
 3. Ask whether Jorge would do this at all and whether it serves the current goal. If it looks like scope creep, say so plainly and recommend leaving it out. Then name at most one improvement that would make this ticket's result clearly better: what a person gains and what it costs. It goes into the spec before the build only when it finishes the ticket's agreed outcome, fits the size, and changes no behavior a person notices beyond what Jorge agreed. Anything else is a product call: a question to Jorge (grilling) or, in autonomous mode, a new ticket offered in one line.
 4. Bundle into this work only tickets that already exist and that touch what this work already changes. Name each one in the commits. If an idea has no ticket, propose it and leave it out. New scope found later is a new ticket.
 5. If the ticket was written more than two weeks ago, check its claim against main before you plan. A later change may have fixed it or changed its premise.
-6. Move the ticket to its in-progress state the moment it is picked.
+6. Read the `## Baseline` lines of the project's `ALEGRESTACK.md`, whether or not a hook named them. Any item that is absent, or is not proven as "The baseline" defines it, is a gap: close the gaps now, before this ticket (`$ALEGRESTACK/skills/alegre-onboard/SKILL.md`). This ticket keeps Jorge's ask and is next, in the same session. Go straight on when the ticket itself closes a gap, is a bug hurting people now, is work Jorge says cannot wait, or is a scheduled run's own job.
+7. Move the ticket to its in-progress state the moment it is picked.
 
 ## 3. Plan: the smallest complete change, on paper, before code
 
@@ -108,6 +110,14 @@ Work through the closing checklist below. Then write the final message as alegre
 - After about ten minutes without progress, say in one line what the session waits on.
 - If a subagent makes no progress (no new output, or the same failure again), stop it. Give a fresh agent the original brief, or do the step another way, and say so in one line.
 
+## A long session
+
+Every step rereads the whole conversation, so a long one costs more and misses details.
+
+- **Save without being asked** (Jorge, 2026-12-28). At the end of each step, and whenever the context reminder fires, write to the ticket (no ticket: `checklist.md` in the scratchpad) what a fresh reader needs: the goal, what is decided and by whom, what is done with its proof, what is open, the next action, and the branch, worktree and files in use. It names the time and the last message from Jorge it covers. Every open ask from Jorge is in it, in his words.
+- **Say when to compact.** Past about 250k tokens, when a step has just ended, nothing runs in the background and the save is written, add one line to the message you were sending anyway: "Good moment to compact: everything is saved on <ticket>." Say it once per step, never mid-step and never as a question the work waits on. Jorge decides.
+- **After a compaction,** read the save, then everything Jorge said after the message it covers and the live task list. His newest word wins, then the save, then the summary. Correct the save before the next action.
+
 ## Subagents, several tickets, and work Jorge sends off
 
 Read [references/delegation.md](references/delegation.md) before you start a subagent or take on more than one ticket. In short:
@@ -144,6 +154,8 @@ Treat a follow-up, question or correction as an addition to the active task, unl
 - [ ] Final size and why, in one line of the final message.
 - [ ] Session-cost line in the final message: `~/.claude/bin/session-cost` on Claude, `alegrestack cost <session id>` on Codex ([t3.md](references/t3.md)).
 - [ ] Submodule pointers moved in the parent, where the project has submodules.
+- [ ] Every Watch ticket of this product whose date has come read in this session, then closed or given a new date and wake-up (alegre-deliver, "Read the number"); a scheduled run leaves them.
+- [ ] A change that shipped a metric has its follow-up ticket with a reader and a wake-up (alegre-deliver, "Read the number").
 - [ ] Every ask from Jorge in this session is done, on a ticket, or named as open.
 - [ ] No breadcrumbs left: the scratch files and notes this session made and no longer needs are gone, and the diff passed `$ALEGRESTACK/skills/no-comments/SKILL.md`; the ticket and the history hold what happened (Jorge, 2026-12-14).
 - [ ] Final message written as alegre-communication says: it stands alone and is not only in the app's next-step box.

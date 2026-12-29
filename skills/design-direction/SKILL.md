@@ -67,7 +67,7 @@ Use code for timing, actual scrolling, input and state. Use a canvas such as Fig
 
 ## Get one useful reaction
 
-Show a clean pair or a switch on the same example. Leave out the review dashboard. Give one concrete task and let the person try it without hearing your preference first. Accept “left”, “neither”, a circle, a timestamp or a recording. Ask at most one question at a time. When the choice is reversible and no answer is needed, recommend one, explain its cost and proceed locally.
+Show a clean pair or a switch on the same example. Leave out the review dashboard. Give one concrete task and let the person try it without hearing your preference first. Accept “left”, “neither”, a circle, a timestamp or a recording. Ask at most one question at a time. The pick is the owner's, however reversible it is: recommend one, explain its cost and wait. Meanwhile do only work that every option keeps.
 
 If the person can point more easily than explain, make an offline pair from two approved local PNGs at identical pixel dimensions. Run from this skill folder. Choose a fresh output path.
 

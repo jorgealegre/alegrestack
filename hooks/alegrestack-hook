@@ -6,7 +6,8 @@ session-start   prints $ALEGRESTACK, the project's settings path and START.md, a
                 line when the project's pin is behind the master clone
 subagent-start  adds $ALEGRESTACK and worker.md to a subagent's context
 user-prompt     on a session's first prompt in an enrolled project, one line that sends a
-                change into next (helpers, whose prompt names worker.md, are skipped)
+                change into next, and the project's baseline gaps, when it has any
+                (helpers, whose prompt names worker.md, are skipped)
 pre-merge       denies a merge (`gh pr merge`, `gh api -X PUT .../pulls/<n>/merge`,
                 or any pull-request merge or auto-merge tool) unless a PR comment's
                 first line is `AlegreStack review: PASS <head commit>`, and a merge
@@ -211,6 +212,11 @@ ONBOARD = ("AlegreStack is not set up in {folder} (no ALEGRESTACK.md). Jorge, 20
            "on, set it up first with "
            "{onboard}, say so in one line, then work from {start}. A read-only question, or a project that is not "
            "Jorge's, needs none of this.\n")
+BASELINE = ("Tests on every change", "Linter", "Comment check", "Picture tests", "Real-use check", "Plan gate")
+BELOW = ("This project is below the stack's baseline: {gaps}. Once his ask is on a ticket, closing these comes before any "
+         "other change to the project (Jorge, 2026-12-28): {onboard}, \"The baseline\". A bug hurting people now, work he "
+         "says cannot wait, a ticket that closes a gap and a scheduled run's own job go ahead. Say the gaps in one line "
+         "of the first reply.\n")
 COMPACTED = ("\nThe conversation was just compacted. If next's work is under way, reread its checklist (the task "
              "list, or checklist.md in the session's scratchpad; if it is gone, rebuild it from the ticket) "
              "before the next step, and check every ask from Jorge against it.\n")
@@ -258,6 +264,8 @@ def user_prompt(event):
         if opening:  # Only the opening prompt makes a helper; the stage gate lets it through.
             first_prompt(session, "helpers")
         return
+    if helper_session(event):
+        return
     cwd = event_cwd(event)
     project, _ = find_project(cwd)
     if project is None:
@@ -266,12 +274,38 @@ def user_prompt(event):
             sys.stdout.write(ONBOARD.format(folder=folder, onboard=STACK / "skills/alegre-onboard/SKILL.md",
                                             start=STACK / "START.md"))
         return
-    stack = stack_for(project)
-    if stack is None or not first_prompt(session):  # The first prompt in an enrolled project.
+    if not first_prompt(session):  # The first prompt in an enrolled project.
         return
-    playbook = stack / "playbooks/design.md"
-    design = DESIGN.format(playbook=playbook) if playbook.is_file() else ""
-    sys.stdout.write(INTAKE.format(next=stack / "skills/next/SKILL.md", start=stack / "START.md", design=design))
+    stack = stack_for(project)
+    if stack:
+        playbook = stack / "playbooks/design.md"
+        design = DESIGN.format(playbook=playbook) if playbook.is_file() else ""
+        sys.stdout.write(INTAKE.format(next=stack / "skills/next/SKILL.md", start=stack / "START.md", design=design))
+    gaps = baseline_gaps(project)
+    if gaps:
+        sys.stdout.write(BELOW.format(gaps="; ".join(gaps), onboard=STACK / "skills/alegre-onboard/SKILL.md"))
+
+
+def baseline_gaps(project):
+    """The baseline items the settings do not prove. An item is proven by a command or file in backticks, or by
+    `not needed:` and a reason; `missing`, an empty value or anything else is a gap."""
+    try:
+        settings = (project / SETTINGS).read_text()
+    except (OSError, UnicodeDecodeError):
+        return ["unknown (ALEGRESTACK.md could not be read)"]
+    live = re.sub(r"<!--.*?-->|^[ ]{0,3}(`{3,}|~{3,}).*?(?:^[ ]{0,3}\1[`~]*[ \t]*$|\Z)", "", settings, flags=re.M | re.S)
+    section = re.search(r"^## Baseline[ \t]*$(.*?)(?=^#{1,2} |\Z)", live, re.M | re.S)
+    if not section:
+        return ["never checked (no Baseline section in ALEGRESTACK.md)"]
+    items = {name.strip(" *").lower(): state.strip(" *") for name, state in
+             re.findall(r"^[ ]{0,3}[-*+][ \t]+([^:\n]+):[ \t]*(.*)$", section.group(1), re.M)}
+
+    def proven(state):
+        if re.match(r"not needed:\s*\w", state, re.I):
+            return True
+        return bool(re.search(r"`[^`]+`", state)) and not re.match(r"\W*missing\b", state, re.I)
+    return [f"{name} ({items.get(name.lower()) or 'not recorded'})" for name in BASELINE
+            if not proven(items.get(name.lower(), ""))]
 
 
 def unenrolled_project(cwd):

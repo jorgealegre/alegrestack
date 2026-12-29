@@ -75,7 +75,7 @@ Reversible work needs no question. A broken stack pin, link or hook is repaired 
 ## Nothing is lost
 
 - Every ask from Jorge, a suggestion or a "maybe" included, goes on the task list the moment he makes it. A bigger ask goes on its ticket.
-- Long work notes where it stands on its ticket (no tracker: a markdown file in the project) at each decision and finished step.
+- Long work notes where it stands on its ticket (no tracker: a markdown file in the project) at each decision and finished step, unasked.
 - Nothing the project depends on lives in an agent's memory. Write it, and each finding the moment it is known, in a rule, a skill, `ALEGRESTACK.md` or the tracker.
 - When Jorge gives a new way of working, the session edits the owning file in the same turn and says so in one line.
 

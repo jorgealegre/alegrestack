@@ -244,6 +244,59 @@ class ProjectDetection(Folder):
         self.assertEqual(self.run_hook("user-prompt", outside, json.dumps(
             {"cwd": str(outside), "session_id": "s3", "prompt": "hi"})), "")
 
+    def test_first_prompt_names_the_baseline_gaps(self):
+        project = self.repo("project", enrolled=True)
+        self.env["XDG_STATE_HOME"] = str(self.tmp / "state")
+        settings = project / "ALEGRESTACK.md"
+        original = settings.read_text()
+        items = ("Tests on every change", "Linter", "Comment check", "Picture tests", "Real-use check", "Plan gate")
+
+        def told(session, *states, prompt="fix the login bug"):
+            lines = "".join(f"- {name}: {state}\n" for name, state in zip(items, states))
+            settings.write_text(original + (f"\n## Baseline\n\n{lines}\n## Later\n\n- Linter: missing\n" if states else ""))
+            return self.run_hook("user-prompt", project, json.dumps(
+                {"cwd": str(project), "session_id": session, "prompt": prompt}))
+
+        self.assertIn("never checked", told("b1"))
+        proven = ["`ci.yml`", "`npm run lint`", "not needed: generated code", "`npm run shots`", "`npm run drive`", "`src/`"]
+        complete = told("b2", *proven)
+        self.assertIn("AlegreStack intake", complete)
+        self.assertNotIn("below the stack's baseline", complete)
+        for number, state in enumerate(("missing", "Missing (ABC-12)", "**missing**", "missing; `npm test` runs by hand", "",
+                                         "none", "<!-- `TODO` -->", "not needed", "soon")):
+            with self.subTest(state=state):
+                text = told(f"b3{number}", proven[0], state, *proven[2:])
+                self.assertIn("below the stack's baseline: Linter", text)
+                self.assertNotIn("Picture tests", text)
+        self.assertIn("Plan gate (not recorded)", told("b4", *proven[:5]))
+        self.assertNotIn("below the stack", told("b6", "`no.comments.sh`", *proven[1:]))
+        rows = "".join(f"  * **{name}:** {state}\n" for name, state in zip(items, proven))
+        for number, (text, below) in enumerate(((f"## Baseline\n\n{rows}", False),
+                                                (f"```md\n## Baseline\n\n{rows}```\n", True),
+                                                (f"~~~md\nx\n~~~~\n\n## Baseline\n\n{rows}", False),
+                                                (f"~~~md\n## Baseline\n\n{rows}", True),
+                                                (f"~~~md\n~~~example\n## Baseline\n\n{rows}~~~\n", True),
+                                                (f"<!--\n## Baseline\n{rows}-->\n", True))):
+            settings.write_text(f"{original}\n{text}")
+            output = self.run_hook("user-prompt", project, json.dumps(
+                {"cwd": str(project), "session_id": f"m{number}", "prompt": "fix it"}))
+            self.assertEqual("below the stack's baseline" in output, below, text)
+        self.assertNotIn("baseline", told("b2", "missing"))
+        self.assertEqual(told("b5", "missing", prompt=f"Read {ROOT}/worker.md before anything else. X"), "")
+        self.assertEqual(told("b5", "missing", prompt="and the footer"), "")
+        (project / ".alegrestack").mkdir()
+        unloaded = told("b7", "missing")
+        self.assertIn("below the stack's baseline", unloaded)
+        self.assertNotIn("AlegreStack intake", unloaded)
+
+    def test_the_template_starts_with_every_baseline_item_missing(self):
+        project = self.repo("project", enrolled=True)
+        self.env["XDG_STATE_HOME"] = str(self.tmp / "state")
+        (project / "ALEGRESTACK.md").write_text((ROOT / "templates/ALEGRESTACK.md").read_text())
+        text = self.run_hook("user-prompt", project, json.dumps(
+            {"cwd": str(project), "session_id": "t1", "prompt": "add a page"}))
+        self.assertEqual(text.count("(missing)"), 6)
+
     def test_a_new_project_of_jorges_is_pointed_at_onboarding_once(self):
         self.env["XDG_STATE_HOME"] = str(self.tmp / "state")
         self.env["ALEGRESTACK_PROJECTS"] = str(self.tmp)
@@ -255,6 +308,8 @@ class ProjectDetection(Folder):
             {"cwd": str(cwd), "session_id": session, "prompt": text}))
         first = prompt(plain / "src", "n1")
         self.assertIn("alegre-onboard", first)
+        self.assertEqual(prompt(plain, "n9", f"Read {ROOT}/worker.md before anything else. Review X."), "")
+        self.assertEqual(prompt(plain, "n9", "and the footer"), "")
         self.assertIn(str(plain), first)
         self.assertEqual(prompt(plain, "n1", "and the footer"), "")
         self.assertIn("alegre-onboard", prompt(fresh, "n2"))

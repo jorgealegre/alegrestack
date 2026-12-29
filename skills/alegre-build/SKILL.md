@@ -33,7 +33,7 @@ Before you plan or write code:
    - **Verify**: for each check, the command, test or real flow, and its surface. For what a person sees or touches, also the closest reference and which property of it matters.
    - **Not here**: what the change leaves out on purpose, and where each item went.
    - **Risks and blast radius**: the callers, data and contracts it reaches, and the compatibility or rollout constraint. If the change touches the project's security paths (its `ALEGRESTACK.md`), two lines on who could attack it and what they would get.
-   - **Telemetry**: the event or metric that answers tomorrow's question about this change, or "nothing". The change ships it, and a test asserts it.
+   - **Telemetry**: the event or metric that answers tomorrow's question about this change, or "nothing". The change ships it, and a test asserts it. Name the day someone reads it and the result that would make us keep, change or remove the change.
    - **Product calls**: every behavior a person will notice that the spec decides. Each one has Jorge's dated answer or is an open question. A behavior decided without his answer is a silent product call. Fix it before you ask for the go.
    A small reversible change can take one sentence per section.
 7. If two designs survive with different consequences, compare real caller code or build a disposable prototype (`$ALEGRESTACK/playbooks/prototype.md`). For a contested design, use `$ALEGRESTACK/skills/arena/SKILL.md` or the planning challenge in alegre-review.

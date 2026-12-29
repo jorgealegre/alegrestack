@@ -17,6 +17,7 @@ Every file, commit message and pull request text here is public. Name no project
 | Rule | Check |
 |---|---|
 | Record `grilled` only once Jorge has answered. | The gated `grilled` stage refuses without `--answers "<where the answers are>"`. |
+| Bring a project up to the baseline before other work in it. | The first-prompt hook names every item its settings call missing or leave out. Whether a named proof is real is a judgment call. |
 | Give each design twin its own Opus or Sol proposal, then collect their reciprocal critiques. | `alegrestack twins` and the gated `twinned` stage check the four output references. |
 | Start helpers with a pinned model. | The pre-guard hook rejects Astra from a helper session and unpinned native Codex or T3 helper launches. |
 | Wait on long jobs with the host's wait tool, never a sleep. | The pre-guard hook rejects a `sleep` of 30 seconds or more, any `sleep` in a `while` or `until` loop, and a counted `for` loop (`$(seq ...)`, `{1..30}`, a list of numbers) whose own body has a `sleep` and a `break`, `exit` or `return` (a retry poll), in a command's own text, ssh's remote command, `bash -c`, `python -c` or a python here-document; one inside a script file is not checked. |
