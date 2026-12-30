@@ -14,7 +14,7 @@ You own the process, and Jorge owns the picks. The steps run in order, because a
 | Change | One screen or interaction inside an accepted design | 1, 2, 6, 7, 8 |
 | New | A new product, screen or flow, or a redesign | All of them |
 
-A whole product goes through `$ALEGRESTACK/playbooks/product-blueprint.md` first: it orders the decisions and this playbook designs each place inside them.
+A whole product goes through `$ALEGRESTACK/skills/product-blueprint/SKILL.md` first: it orders the decisions and this playbook designs each place inside them.
 
 A step outside the size is not a skip. A Change rests on a look Jorge already picked, so it needs no twins. If the pick no longer holds, it is New.
 
