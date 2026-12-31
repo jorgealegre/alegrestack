@@ -18,7 +18,7 @@ The middle of the road is Apple's session [Design foundations from idea to inter
 | Structure | What it is and for whom. What the first version does. What happens when money, people or missing data make it hard. What people come for, in order | A paragraph, short stories of real days, one page grouped by story. Never the whole list |
 | Navigation | What is always on screen, and how you get around | The same main screen, moved through in two or three ways |
 | Content | For each main place, as many as the errands need: what comes first, second and third, and the one main action. Last, a walk through the whole product with its most common errands | Options on one screen with the same real content. For the walk, a version that can be touched |
-| Look | Who it is, in about four words, each with what it is not. How it talks, looks and moves. How you recognize it outside | Many looks on one screen, then a mix, then one adjustment at a time. Movement only on the device |
+| Look | Who it is, in about four words, each with what it is not. How it talks, looks and moves. How you recognize it outside | Many looks on one screen, then a mix, then one adjustment at a time. Where touch matters, the gestures and vibrations of that same screen come next, on the device, so that every later screen arrives with both |
 | Every screen | Each main place and main flow, finished, one at a time | The finished thing, on the device |
 | The blueprint | Go | One flow, built from the blueprint by an agent who was not there |
 
@@ -34,6 +34,8 @@ You are much further along the road than the owner, and you forget it. Before yo
 4. **What you left out,** with a line of reason each, above all what the owner asked about.
 5. **Your pick,** after the options so they can try them first, with the reason and what would change your mind.
 6. **Your questions.** The one choice, and with it the few facts that only the owner knows and that the next steps need, each with why you ask. Open questions about a real moment ("the last time you opened it, where were you?") bring more than a choice between names.
+
+Say all of it in few words: the picture first, then one line for each reason. What does not fit stays in the decision's folder. An owner who comes back after a day reads the picture and one sentence.
 
 The answer goes to the start page the same turn.
 
@@ -67,6 +69,8 @@ Use the host's skill tool where it has one and accepts the skill, so that the ow
 - **The question comes before the picture.** When the owner cannot say what is better, the picture answered several questions at once. Take it apart.
 - **Hold everything else still.** Options for one decision share the content, the size and the finish.
 - **A few places set the pattern.** Never ask for a review of every screen.
+- **One thing fills each screen.** There is one main thing to do on it, and the rest waits one clear step away. This is not a limit on the number of controls. Whatever can be dragged can also be touched, because a gesture is invisible.
+- **A glance first.** People do not read. Before the owner sees a screen, give it to about six fresh agents with no explanation: a blurred picture, as in a look of three seconds, then the sharp one. Ask what the screen is, what the largest thing on it means, what they would touch first and what they misread. Fix what two of them get wrong, and try once more. They find misreadings, never preferences.
 - **What the owner loves early is evidence, not a decision.** Write down what was loved and in which part it counts.
 - **A closed decision opens again for four reasons:** the need changed, a fact was missing, a real person failed with it, or the owner changed their mind. Say which one, what it touches and the smallest correction.
 
